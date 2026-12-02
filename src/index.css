@@ -9,6 +9,8 @@
   background: #fff;
   --gold: #a77932;
   --line: #e4dfd5;
+  --text-muted: #6f675b;
+  --gold-ink: #85632d;
   --accent: #d7a04d;
   --campus-pattern-size: 540px;
   font-synthesis: none;
@@ -54,7 +56,7 @@ a:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid #a77932;
+  outline: 2px solid var(--gold-ink);
   outline-offset: 4px;
 }
 .select-field {
@@ -172,28 +174,32 @@ main {
   margin: auto;
 }
 .section-title {
-  position: relative;
-  padding: 60px 6% 42px;
-  overflow: hidden;
-  min-height: 200px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 48px);
+  padding: clamp(24px, 3vw, 44px) 6%;
+  border-bottom: 1px solid var(--line);
 }
-.section-title > div {
-  position: relative;
-  z-index: 1;
+.section-lettering {
+  container-type: inline-size;
+  text-align: right;
+  line-height: 1;
 }
 .eyebrow {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.16em;
-  color: var(--gold);
+  color: var(--gold-ink);
 }
 .section-title h1 {
   font-family: var(--font-ui);
   font-weight: 400;
-  font-size: 46px;
-  letter-spacing: 0.19em;
+  font-size: clamp(25px, 4vw, 46px);
+  line-height: 1.25;
+  letter-spacing: 0.1em;
   color: var(--gold);
-  margin: 10px 0;
+  margin: 0;
 }
 .section-description {
   font-size: 12px;
@@ -201,17 +207,13 @@ main {
   color: #777;
 }
 .section-en {
-  position: absolute;
-  right: 4%;
-  top: 14px;
-  font-size: clamp(90px, 12vw, 176px);
-  line-height: 1;
+  display: block;
+  font-size: min(10vw, 144px, calc(150cqi / var(--letters)));
   font-weight: 400;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.035em;
   color: transparent;
-  -webkit-text-stroke: 1px #e9dfcd;
+  -webkit-text-stroke: 1px #cebea3;
   white-space: nowrap;
-  pointer-events: none;
 }
 .character-hero {
   display: grid;
@@ -521,6 +523,7 @@ main {
   min-height: 30px;
   color: #333;
 }
+.search-field input::placeholder { color: var(--text-muted); opacity: 1; }
 .search-field button {
   border: 0;
   background: none;
@@ -544,16 +547,17 @@ main {
   min-height: 40px;
 }
 .filter-tabs button[aria-pressed="true"] {
-  background: #a77b38;
-  border-color: #a77b38;
+  background: var(--gold-ink);
+  border-color: var(--gold-ink);
   color: white;
 }
 .filter-tabs button:hover {
   border-color: var(--gold);
 }
 .results-label {
-  color: #8a8276;
-  font-size: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
   margin: 18px 0;
 }
@@ -606,8 +610,8 @@ main {
   overflow-wrap: anywhere;
 }
 .group-copy > span {
-  font-size: 10px;
-  color: #8a8376;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 .disclosure-icon {
   position: absolute;
@@ -792,7 +796,7 @@ main {
   margin: 0;
   overflow-wrap: anywhere;
 }
-footer {
+.site-footer {
   border-top: 1px solid var(--line);
   text-align: center;
   padding: 40px 20px;
@@ -810,11 +814,11 @@ footer {
   letter-spacing: 0.3em;
   margin-top: 5px;
 }
-footer p {
+.site-footer p {
   font-size: 11px;
   margin: 18px 0;
 }
-footer small {
+.site-footer small {
   font-size: 9px;
   color: #928c83;
 }
@@ -869,9 +873,6 @@ footer small {
   .subtle {
     display: none;
   }
-  .section-en {
-    top: 34px;
-  }
   .profile-bottom {
     gap: 12px;
   }
@@ -911,20 +912,8 @@ footer small {
     bottom: 0;
   }
   .section-title {
-    padding: 32px 6% 28px;
-    min-height: 165px;
-  }
-  .section-title h1 {
-    font-size: 33px;
-  }
-  .section-en {
-    font-size: 92px;
-    top: 12px;
-    right: -3px;
-    opacity: 0.7;
-  }
-  .eyebrow {
-    font-size: 8px;
+    min-height: 94px;
+    padding: 20px 5%;
   }
   .section-description {
     font-size: 10px;
@@ -1024,7 +1013,7 @@ footer small {
     display: block;
     margin-bottom: 18px;
   }
-  .search-field {
+  .directory-toolbar .search-field {
     width: 100%;
     margin-top: 14px;
   }
@@ -1067,11 +1056,8 @@ footer small {
     padding: 16px 30px 16px 15px;
   }
   .group-copy h3 {
-    font-size: 13px;
+    font-size: 15px;
     margin: 6px 0;
-  }
-  .group-copy > span {
-    font-size: 9px;
   }
   .disclosure-icon {
     right: 10px;
@@ -1297,7 +1283,7 @@ b, strong { font-weight: 600; }
 .sort-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .sort-row label { display: flex; gap: 12px; align-items: center; font-size: 13px; }
 .sort-row select { max-width: 100%; padding: 9px 28px 9px 12px; border: 1px solid #d8cdbb; border-radius: 6px; color: inherit; background: #fff9; font: inherit; }
-.reset-filters { font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
+.reset-filters { min-height: 40px; font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
 .directory-filters fieldset { border: 0; padding: 0; margin: 20px 0 0; min-width: 0; }
 .directory-filters legend { font-size: 13px; margin-bottom: 12px; }
 .directory-filters small { color: #81796e; font-size: 11px; margin-left: 6px; }
@@ -1339,7 +1325,13 @@ b, strong { font-weight: 600; }
 .updates-intro p, .pending-explanation { color: #81796e; font-size: 12px; line-height: 1.9; }
 .updates-intro a, .update-links a { color: #94713d; text-decoration: underline; text-underline-offset: 4px; }
 .updates-tools .search-field { width: min(100%, 440px); }
-.updates-tools .select-field { margin-left: 8px; }
+.updates-tools > label { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 700px) {
+  .updates-tools:not(.update-export-tools) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .updates-tools .update-search-actions { grid-column: 1 / -1; min-width: 0; }
+  .updates-tools > label { display: grid; gap: 4px; color: var(--text-muted); }
+  .updates-tools select { width: 100%; }
+}
 .updates-tools select { border: 1px solid #d8cdbb; border-radius: 6px; padding: 8px; background: #fff9; color: inherit; font: inherit; }
 .updates-list { display: grid; gap: 12px; }
 .update-row { display: flex; align-items: flex-start; gap: 20px; padding: 20px; border: 1px solid #ded7cb; border-radius: 10px; background: #ffffffb0; }

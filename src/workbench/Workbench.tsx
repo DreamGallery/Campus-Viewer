@@ -1,3 +1,4 @@
+import SectionTitle from "../SectionTitle";
 import Select from '../Select';
 import { taskDatePages } from './date-pages';
 import { TaskExport } from './TaskExport';
@@ -145,11 +146,14 @@ export function WorkbenchPage() {
   </nav>;
   const workRepositoryUrl = `https://github.com/${encodeURIComponent(auth?.work?.owner || WORK_OWNER)}/${encodeURIComponent(auth?.work?.repo || WORK_REPO)}`;
   return <main className="work-page">
-    <header className="work-heading"><div className="section-title"><span className="section-en" aria-hidden="true">TRANSLATION</span><div><h1>翻译协作</h1></div></div><Login auth={auth} refresh={refresh} /></header>
+    <SectionTitle en="TRANSLATION" title="翻译协作" />
     <section className="category-directory">
     {error && <p className="work-error" role="alert">{error}<button onClick={refresh}>重试</button></p>}
     {loading && <p role="status">正在读取协作信息…</p>}
-    {!loading && !error && !auth?.canCollaborate && <p className="work-access">{auth?.user ? '当前账号没有' : '登录并拥有'}<a href={workRepositoryUrl} target="_blank" rel="noopener noreferrer">工作仓库</a>{auth?.user ? '的写权限，协作任务已隐藏。' : '写权限后，可查看协作任务。'}</p>}
+    {auth && <div className={auth.canCollaborate ? "work-account" : "work-account work-access"}>
+      {!auth.canCollaborate && <p>{auth.user ? '当前账号没有' : '登录并拥有'}<a href={workRepositoryUrl} target="_blank" rel="noopener noreferrer">工作仓库</a>{auth.user ? '的写权限，协作任务已隐藏。' : '写权限后，可查看协作任务。'}</p>}
+      <Login auth={auth} refresh={refresh} />
+    </div>}
     {auth?.canCollaborate && !loading && !error && <>
       <CompletionStats tasks={docs} login={auth.user?.login || ''} />
       {mine && <button className="back-link" onClick={() => { setMine(false); setPage(1); }}><ArrowLeft size={16} />返回全部任务</button>}
@@ -213,6 +217,7 @@ export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voice
   usePageLoading((!doc || !auth) && !error);
   const [searchResults, setSearchResults] = useState<{ query: string; indices: Set<number> | null }>({ query: '', indices: null });
   const composingSearch = useRef(false);
+  const importFile = useRef<HTMLInputElement>(null);
   const [revising, setRevising] = useState(false), [remoteReady, setRemoteReady] = useState(false), [remoteLabel, setRemoteLabel] = useState('本地原文'), [draftAvailable, setDraftAvailable] = useState<string | null>(null);
   const [loadConfirmation, setLoadConfirmation] = useState<RemoteStage | null>(null);
   const wrapper = useRef<Github | null>(null), baseRevision = useRef<Record<TrackKey, number>>({ tr: 0, pr: 0 }), storageKey = `campus-draft-v1:${scriptId}`;
@@ -337,7 +342,23 @@ export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voice
     {loadConfirmation && <ConfirmDialog title="替换当前译文？" confirmLabel="替换并载入" onCancel={() => setLoadConfirmation(null)} onConfirm={confirmLoad}>
       <p>{REMOTE_LOAD_LABELS[loadConfirmation]}会替换当前编辑内容，并覆盖此浏览器保存的草稿。需要保留当前内容，请先导出 CSV 备份。</p>
     </ConfirmDialog>}
-    <div className="work-toolbar"><span>{remoteLabel} · {doc?.data.filter(r => hasTranslation(r.trans)).length || 0} / {doc?.data.length || 0}</span><button disabled={!doc || busy} onClick={() => run(async () => { if (doc) download(toCsvText(doc, { validateLineBreaks: true }), scriptId + '.csv'); })}>导出 CSV</button><label className="work-button">导入 CSV<input type="file" accept=".csv,text/csv" hidden disabled={!doc || busy} onChange={e => { const file = e.target.files?.[0]; if (file && source.current) run(async () => { setDoc(mergeTranslation(source.current!, await file.text())); setChanged(true); setRemoteLabel('导入译文'); }); e.target.value = ''; }} /></label><button disabled={!doc || busy} onClick={() => run(async () => { if (doc) { downloadFile(await exportTxt(scriptId, toCsvText(doc, { validateLineBreaks: true })), scriptId + '.txt'); setNotice('TXT 已导出；未翻译的台词保留原文'); } })}>导出 TXT</button>{draftAvailable && <button onClick={() => download(draftAvailable, scriptId + '-旧草稿.csv')}>下载旧草稿</button>}</div>
+    <div className="work-toolbar">
+      <span>{remoteLabel} · {doc?.data.filter(r => hasTranslation(r.trans)).length || 0} / {doc?.data.length || 0}</span>
+      <button disabled={!doc || busy} onClick={() => run(async () => { if (doc) download(toCsvText(doc, { validateLineBreaks: true }), scriptId + '.csv'); })}>导出 CSV</button>
+      <button type="button" disabled={!doc || busy} onClick={() => importFile.current?.click()}>导入 CSV</button>
+      <input ref={importFile} type="file" accept=".csv,text/csv" hidden disabled={!doc || busy} onChange={e => {
+        const file = e.target.files?.[0];
+        const original = source.current;
+        e.target.value = '';
+        if (file && original) run(async () => {
+          setDoc(mergeTranslation(original, await file.text()));
+          setChanged(true);
+          setRemoteLabel('导入译文');
+        });
+      }} />
+      <button disabled={!doc || busy} onClick={() => run(async () => { if (doc) { downloadFile(await exportTxt(scriptId, toCsvText(doc, { validateLineBreaks: true })), scriptId + '.txt'); setNotice('TXT 已导出；未翻译的台词保留原文'); } })}>导出 TXT</button>
+      {draftAvailable && <button onClick={() => download(draftAvailable, scriptId + '-旧草稿.csv')}>下载旧草稿</button>}
+    </div>
     {auth?.canCollaborate && <div className="work-collaboration"><div className="work-toolbar"><Select aria-label="协作工序" value={role} disabled={busy} onChange={e => { setRole(e.target.value as TrackKey); setRevising(false); setLengthConfirmation(false); }}><option value="tr">翻译</option><option value="pr">校对</option></Select>{remoteReady && task && <><button disabled={busy || !auth?.user || task[role].state !== '待认领'} onClick={() => run(claim)}>认领{role === 'tr' ? '翻译' : '校对'}</button>{task[role].state === '完成' && !revising && <button disabled={busy || !auth?.user} onClick={() => setRevising(true)}>修订{role === 'tr' ? '翻译' : '校对'}</button>}</>}<button disabled={busy || !doc || remoteReady} onClick={() => run(connect)}>{remoteReady ? '已连接任务' : '连接协作任务'}</button>{task && <a href={`https://github.com/${WORK_OWNER}/${WORK_REPO}/issues/${task.number}`} target="_blank" rel="noreferrer">任务 #{task.number}</a>}</div>
     {remoteReady && task && <><p>翻译：{task.tr.state} {displayWorkUser(task.tr.user) || '—'} / 校对：{task.pr.state} {displayWorkUser(task.pr.user) || '—'}</p><div className="work-toolbar">{(['ai', 'translated', 'proofread', 'draft'] as const).map(s => <button disabled={busy} key={s} onClick={() => changed ? setLoadConfirmation(s) : void run(() => loadStage(s))}>{REMOTE_LOAD_LABELS[s]}</button>)}</div>{active?.blocked && <p>{active.blockMsg}</p>}</>}
     </div>}{error && <p className="work-error" role="alert">{error}</p>}{notice && <p className="work-notice" role="status">{notice}</p>}{busy && <p role="status">正在处理…</p>}
@@ -350,7 +371,7 @@ export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voice
       </form>
       <button aria-pressed={onlyEmpty} onClick={() => { const next = !onlyEmpty; setOnlyEmpty(next); applySearch(searchResults.query, next); }}>只看未翻译</button><span>编辑自动保存到此浏览器；上传需点击「保存 GitHub 草稿」</span>
     </div><div className="work-rows">{rows?.map(({ row, i }) => <EditorRow key={i} row={row} index={i} clips={voiceMap.get(i)?.clips} busy={busy} onChange={updateTranslation} onPlay={playVoice} />)}</div></> : !error && <p>正在读取原文…</p>}
-    {doc && auth?.canCollaborate && <footer className="work-editor-actions">{remoteReady && task && <div className="work-toolbar"><button disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(false))}>保存 GitHub 草稿</button><button className="work-primary" disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(true))}>完成{role === 'tr' ? '翻译' : '校对'}</button></div>}    {lengthConfirmation && doc && <div className="work-length-confirm" role="alert">
+    {doc && auth?.canCollaborate && ((remoteReady && task) || lengthConfirmation || error || busy) && <footer className="work-editor-actions">{remoteReady && task && <div className="work-toolbar"><button disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(false))}>保存 GitHub 草稿</button><button className="work-primary" disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(true))}>完成{role === 'tr' ? '翻译' : '校对'}</button></div>}    {lengthConfirmation && doc && <div className="work-length-confirm" role="alert">
       <strong>有 {longLines(doc.data).length} 行译文超过 21 字</strong>
       <p>{longLines(doc.data).map(w => `第 ${w.row} 条台词的第 ${w.line} 行（${w.length} 字）`).join('、')}</p>
       <div className="work-toolbar"><button disabled={busy} onClick={() => setLengthConfirmation(false)}>返回修改</button><button disabled={busy} onClick={() => run(() => submit(true, true))}>仍然提交</button></div>

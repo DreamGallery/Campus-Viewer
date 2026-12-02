@@ -1,3 +1,4 @@
+import SectionTitle from './SectionTitle';
 import Select from './Select';
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -76,7 +77,7 @@ export default function TextUpdates() {
   const current = Math.min(page, pages);
   const sourceRevision = data?.source_commit || "main";
   return <main className="updates-page">
-    <div className="section-title"><span className="section-en" aria-hidden="true">TEXT UPDATES</span><div><h1>文本更新</h1></div></div>
+    <SectionTitle en="TEXT UPDATES" title="文本更新" />
     <section className="category-directory">
     <div className="updates-intro">
       <p>更新列表仅显示最近两周的 CSV 提交，修改可能包含翻译调整。待补全资料不受时间限制。</p>

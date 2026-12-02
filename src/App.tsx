@@ -1,3 +1,4 @@
+import SectionTitle from "./SectionTitle";
 import Select from './Select';
 import MusicPlayer from "./music/MusicPlayer";
 import {
@@ -126,6 +127,16 @@ function ThemeSwitch() {
 }
 function Header({ revision }: { revision?: string | number | null }) {
   const { pathname } = useLocation();
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = nav.current;
+    const active = list?.querySelector("a.active");
+    if (!list || !active) return;
+    const link = active.getBoundingClientRect();
+    const view = list.getBoundingClientRect();
+    if (link.left < view.left) list.scrollLeft += link.left - view.left;
+    else if (link.right > view.right) list.scrollLeft += link.right - view.right;
+  }, [pathname]);
   const characterRoute =
     pathname.startsWith("/idol") ||
     pathname.startsWith("/character-card") ||
@@ -141,7 +152,7 @@ function Header({ revision }: { revision?: string | number | null }) {
           初星学园<span className="brand-sub">CAMPUS STORY ARCHIVE</span>
         </span>
       </Link>
-      <nav aria-label="剧情分类">
+      <nav ref={nav} aria-label="剧情分类">
         {roots.map((r) => (
           <NavLink
             key={r.id}
@@ -161,18 +172,6 @@ function Header({ revision }: { revision?: string | number | null }) {
       </nav>
       <div className="header-tools"><ResourceVersions revision={revision} /><ThemeSwitch /></div>
     </header>
-  );
-}
-function SectionTitle({ en, title }: { en: string; title: string }) {
-  return (
-    <div className="section-title">
-      <span className="section-en" aria-hidden="true">
-        {en}
-      </span>
-      <div>
-        <h1>{title}</h1>
-      </div>
-    </div>
   );
 }
 function Portrait({ character }: { character: Character }) {
