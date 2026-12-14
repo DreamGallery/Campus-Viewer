@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from campus_story_index.local_releases import prune_local_releases, retention_count
+from index.local_releases import prune_local_releases, retention_count
 
 
 class LocalReleaseTests(unittest.TestCase):
@@ -120,7 +120,7 @@ class LocalReleaseTests(unittest.TestCase):
 
     def test_cleanup_errors_are_nonfatal_and_logged_without_details(self):
         output = io.StringIO()
-        with patch('campus_story_index.local_releases.shutil.rmtree', side_effect=PermissionError('private path')), redirect_stdout(output):
+        with patch('index.local_releases.shutil.rmtree', side_effect=PermissionError('private path')), redirect_stdout(output):
             prune_local_releases(self.root, 1)
         self.assertEqual(self.remaining(), self.versions)
         self.assertIn('PermissionError', output.getvalue())
@@ -132,7 +132,7 @@ class LocalReleaseTests(unittest.TestCase):
         def switch_after_delete(path):
             remove(path)
             self.point_to(self.versions[0])
-        with patch('campus_story_index.local_releases.shutil.rmtree', side_effect=switch_after_delete) as cleanup:
+        with patch('index.local_releases.shutil.rmtree', side_effect=switch_after_delete) as cleanup:
             prune_local_releases(self.root, 1)
         self.assertEqual(cleanup.call_count, 1)
         self.assertEqual((self.pointer / 'data').read_text(), '0')

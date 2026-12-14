@@ -1,5 +1,5 @@
 import unittest
-from campus_story_index.parallel import map_bounded
+from index.parallel import map_bounded
 
 
 class ParallelTests(unittest.TestCase):

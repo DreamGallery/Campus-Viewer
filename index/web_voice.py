@@ -1,6 +1,7 @@
 """Publish only explicitly linked and verified voice clips for the chapter reader."""
 import json
-from pathlib import PurePosixPath
+
+from .voice_bank import valid_range
 
 
 def chapter_voices(root, summary):
@@ -20,10 +21,11 @@ def chapter_voices(root, summary):
             event = events.get(event_id, {})
             for variant in event.get('audio_variants', []):
                 audio = variant.get('audio_path', '')
-                parsed = PurePosixPath(audio)
-                if variant.get('status') != 'verified' or not audio.startswith('clips/') or '..' in parsed.parts or parsed.suffix not in {'.wav', '.flac'}:
+                span = {key: variant.get(key) for key in ('offset', 'length', 'bank_size')}
+                if variant.get('status') != 'verified' or not valid_range(audio, **span):
                     continue
-                clip = {'url': '/audio/' + audio.removeprefix('clips/'), 'label': variant.get('voice_ref', '')}
+                clip = {'url': '/audio/' + audio.removeprefix('banks/'),
+                        'label': variant.get('voice_ref', ''), **span}
                 if clip not in clips:
                     clips.append(clip)
         if clips:

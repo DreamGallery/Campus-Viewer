@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from botocore.exceptions import ClientError
-from campus_story_index.r2_publish import publish_release, UploadProgress, list_media, digest
+from index.r2_publish import publish_release, UploadProgress, list_media, digest
 
 class S3:
     def __init__(self): self.objects={}; self.metadata={}; self.fail=None; self.uploads=[]; self.content_types={}; self.heads=[]; self.list_pages=0
@@ -57,6 +57,69 @@ class R2Tests(unittest.TestCase):
                 key = next(k for k in s3.uploads if k.endswith('/clip.' + ext))
                 self.assertEqual(s3.content_types[key], mime)
 
+    def test_bank_ranges_share_one_hashed_object_across_chapters_and_releases(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+                'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
+                'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test'}):
+            root = Path(folder); s3 = S3()
+            raw = b'0123456789'
+            key = 'media/' + hashlib.sha256(raw).hexdigest() + '/voice.acb'
+            for release, base in [('first', ''), ('next', 'https://media.example.test')]:
+                self.stage(root, release)
+                stage = root/'releases'/release
+                chapters = stage/'web/catalog/builds/one/chapters'
+                for name in ('a','b'):
+                    (stage/'audio'/(name+'.acb')).write_bytes(raw)
+                    clips = [{'url':'/audio/'+name+'.acb', 'offset':n, 'length':3,
+                              'bank_size':len(raw), 'label':name} for n in (2, 7)]
+                    (chapters/(name+'.json')).write_text(json.dumps({'clips':clips}))
+                (stage/'audio/unused.acb').write_bytes(b'ignore')
+                os.environ['CAMPUS_R2_PUBLIC_BASE_URL'] = base
+                publish_release(root, release, s3)
+                if not base: (root/'current').symlink_to(stage)
+                mapping = json.loads(s3.objects[f'test/releases/{release}/file-map.json'])['files']
+                for name in ('a','b'):
+                    published = json.loads(s3.objects['test/'+mapping[f'web/catalog/builds/one/chapters/{name}.json']])
+                    expected_url = (base + '/test' if base else '') + '/' + key
+                    self.assertEqual(published['clips'], [
+                        {'url':expected_url,'offset':n,'length':3,'bank_size':len(raw),'label':name}
+                        for n in (2, 7)])
+            self.assertEqual([k for k in s3.uploads if k.endswith('.acb')], ['test/'+key])
+            self.assertEqual([k for k in s3.heads if k.endswith('.acb')], ['test/'+key])
+            self.assertEqual(s3.objects['test/'+key], raw)
+            self.assertEqual(s3.content_types['test/'+key], 'application/octet-stream')
+
+    def test_invalid_voice_bank_ranges_block_publication_before_upload(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+                'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
+                'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test'}):
+            root = Path(folder); self.stage(root, 'first'); s3 = S3()
+            stage = root/'releases/first'
+            (stage/'audio/a.acb').write_bytes(b'0123456789')
+            chapter = stage/'web/catalog/builds/one/chapters/a.json'
+            for offset, length, size in [(-1,1,10), (0,1,10), (1,0,10), (9,2,10), (1,1,9), (True,1,10)]:
+                with self.subTest(offset=offset, length=length, size=size):
+                    chapter.write_text(json.dumps({'url':'/audio/a.acb', 'offset':offset,
+                                                   'length':length, 'bank_size':size}))
+                    with self.assertRaises(ValueError):
+                        publish_release(root, 'first', s3)
+                    self.assertEqual(s3.uploads, [])
+                    self.assertNotIn('test/current.json', s3.objects)
+
+    def test_large_voice_bank_is_published_for_bounded_range_reads(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+                'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
+                'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test'}):
+            root = Path(folder); self.stage(root, 'large'); s3 = S3()
+            stage = root/'releases/large'
+            (stage/'audio/a.acb').write_bytes(b'0123456789')
+            (stage/'web/catalog/builds/one/chapters/a.json').write_text(json.dumps({
+                'url':'/audio/a.acb', 'offset':4, 'length':5, 'bank_size':10}))
+            with patch('index.r2_publish.MAX_CACHED_BANK', 9):
+                publish_release(root, 'large', s3)
+            self.assertEqual(sum(k.endswith('/voice-large.acb') for k in s3.uploads), 1)
+
     def test_unused_cached_media_is_not_hashed_or_uploaded(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
                 'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
@@ -70,7 +133,7 @@ class R2Tests(unittest.TestCase):
             (stage/'audio/c/1.wav').write_bytes(b'audio')
             chapter = stage/'web/catalog/builds/one/chapters/a.json'
             chapter.write_text(json.dumps({'clips': ['/audio/b/1.wav', '/audio/c/1.wav']}))
-            with patch('campus_story_index.r2_publish.digest', wraps=digest) as hashed:
+            with patch('index.r2_publish.digest', wraps=digest) as hashed:
                 publish_release(root, 'first', s3)
             checked = [call.args[0] for call in hashed.call_args_list]
             self.assertTrue(all(path not in checked for path in unused))
@@ -153,7 +216,7 @@ class R2Tests(unittest.TestCase):
             (root / 'current').symlink_to(root / 'releases/first')
             # A changed file of the same size must still get a different immutable key.
             (root / 'releases/second/adv/a.txt').write_text('new')
-            with patch('campus_story_index.r2_publish.digest', wraps=digest) as hashed:
+            with patch('index.r2_publish.digest', wraps=digest) as hashed:
                 publish_release(root, 'second', s3)
             checked = [call.args[0] for call in hashed.call_args_list]
             for relative in ['story/CSV/a.csv', 'adv/a.txt']:

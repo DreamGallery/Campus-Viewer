@@ -16,6 +16,7 @@
 !public/
 !public/favicon.svg
 !public/theme-init.js
+!public/vgmstream-LICENSE.txt
 !public/images/
 !public/images/icon/
 !public/images/icon/**
@@ -32,11 +33,10 @@
 !requirements*.txt
 !docker/
 !docker/Dockerfile.updater
-!campus_story_index/
-!campus_story_index/**
+!index/
+!index/**
 !scripts/
 !scripts/build_vgmstream.sh
-!scripts/build_ffmpeg_audio.sh
 !scripts/verify_web_export.py
 **/__pycache__
 **/*.pyc

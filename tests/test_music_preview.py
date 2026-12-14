@@ -1,5 +1,5 @@
 import unittest
-from campus_story_index.music_preview import timed_lyrics
+from index.music_preview import timed_lyrics
 
 
 class MusicLyricsTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class MusicLyricsTests(unittest.TestCase):
 
 class MusicSelectionTests(unittest.TestCase):
     def test_vocals_only_and_explicit_selection(self):
-        from campus_story_index.music_preview import select_music
+        from index.music_preview import select_music
         rows = [{'id': 'music-char-hski-001', 'gameVersionAssetId': 'vocal'},
                 {'id': 'music-char-hski-001-inst', 'gameVersionAssetId': 'vocal-inst'},
                 {'id': 'music-bgm-001', 'gameVersionAssetId': 'bgm'},
@@ -35,7 +35,7 @@ class MusicSelectionTests(unittest.TestCase):
         import os
         from pathlib import Path
         import tempfile
-        from campus_story_index.music_preview import publish_file
+        from index.music_preview import publish_file
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); out=root/'out';out.mkdir()
             source=root/'a.flac';source.write_bytes(b'correct')
@@ -53,7 +53,7 @@ class MusicSelectionTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         import wave
-        from campus_story_index.music_preview import decode_song
+        from index.music_preview import decode_song
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);output=root/'out';output.mkdir()
             source=root/'song.awb';source.write_bytes(b'full')
@@ -65,7 +65,7 @@ class MusicSelectionTests(unittest.TestCase):
                 return SimpleNamespace(stdout=json.dumps({'playSamples':4800,'sampleRate':48000,'encoding':'CRI HCA','streamInfo':{'total':1}}))
             def encode(wav):
                 target=wav.with_suffix('.flac');target.write_bytes(b'fLaC');return target
-            with patch('campus_story_index.music_preview.subprocess.run',side_effect=run) as decoder, patch('campus_story_index.music_preview.encode_flac',side_effect=encode):
+            with patch('index.music_preview.subprocess.run',side_effect=run) as decoder, patch('index.music_preview.encode_flac',side_effect=encode):
                 first=decode_song(source,acb,output,root,Path('/decoder'),'hash')
                 second=decode_song(source,acb,output,root,Path('/decoder'),'hash')
                 self.assertEqual(first,second);self.assertEqual(decoder.call_count,1)

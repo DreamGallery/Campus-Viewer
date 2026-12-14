@@ -58,7 +58,11 @@ export interface Entry {
   text_status: string;
   line_count: number;
 }
-export interface ChapterVoices { source_sha256: string | null; lines: { record_index: number; text: string; speaker: string; clips: { url: string; label: string }[] }[] }
+export type VoiceClip = { url: string; label: string } & (
+  | { offset: number; length: number; bank_size: number }
+  | { offset?: never; length?: never; bank_size?: never }
+);
+export interface ChapterVoices { source_sha256: string | null; lines: { record_index: number; text: string; speaker: string; clips: VoiceClip[] }[] }
 export interface Chapter {
   voices?: ChapterVoices;
   metadata_pending?: boolean;

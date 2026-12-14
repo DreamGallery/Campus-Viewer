@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import yaml
 
-from campus_story_index.builder import CatalogBuilder, REQUIRED_TABLES, validate_catalog
-from campus_story_index.io import Snapshot, atomic_write
+from index.builder import CatalogBuilder, REQUIRED_TABLES, validate_catalog
+from index.io import Snapshot, atomic_write
 
 
 class IndexerTest(unittest.TestCase):
@@ -144,7 +144,7 @@ class IndexerTest(unittest.TestCase):
     def test_strict_failure_reports_unknown_type_without_replacing_output(self):
         from contextlib import redirect_stderr
         from io import StringIO
-        from campus_story_index.__main__ import main
+        from index.__main__ import main
         self.table('Story', [self.story('unknown', 'adv_sample', type='StoryType_NewType')])
         output = self.root / 'catalog.json'
         output.write_text('previous catalog')
@@ -254,7 +254,7 @@ class IndexerTest(unittest.TestCase):
     def test_atomic_write_failure_preserves_previous_file(self):
         output = self.root / 'index.json'
         atomic_write(output, {'old': True})
-        with patch('campus_story_index.io.os.replace', side_effect=OSError('test')):
+        with patch('index.io.os.replace', side_effect=OSError('test')):
             with self.assertRaises(OSError):
                 atomic_write(output, {'new': True})
         self.assertEqual(json.loads(output.read_text()), {'old': True})

@@ -108,6 +108,14 @@ test('actual Workers runtime serves SPA, Node API, R2 text, OAuth state and logo
     assert.equal(initialRange.status,206);assert.equal(await initialRange.text(),'0123456789');
     await env.RESOURCES.delete('campus-v1/'+fullRangeMedia);
     assert.equal(await(await get('/'+fullRangeMedia,{headers:{Range:'bytes=4-6'}})).text(),'456');
+    const bank='media/'+'a'.repeat(64)+'/voice.acb';
+    await env.RESOURCES.put('campus-v1/'+bank,'0123456789',{httpMetadata:{contentType:'application/octet-stream'}});
+    const firstCue=await get('/'+bank,{headers:{Range:'bytes=2-4'}});
+    assert.equal(firstCue.status,206);
+    assert.equal(firstCue.headers.get('Content-Range'),'bytes 2-4/10');
+    assert.equal(await firstCue.text(),'234');
+    await env.RESOURCES.delete('campus-v1/'+bank);
+    assert.equal(await(await get('/'+bank,{headers:{Range:'bytes=5-7'}})).text(),'567');
     const blockedIp='192.0.2.7';
     for(let i=0;i<301;i++) await env.RESOURCE_MISS_LIMITER.limit({key:'campus:resource:'+blockedIp});
     for(const path of ['/api/source/adv_uncached','/api/script/adv_uncached']) {
@@ -223,6 +231,50 @@ test('a cold Range response is not cached as the whole audio file',()=>fixture(a
   assert.equal(await(await data.route(req({Range:'bytes=1-2'}))).text(),'12');
   assert.deepEqual(counted.calls,{get:2,head:1});
 }));
+test('a cold ACB cue warms just one immutable bank for later ranges and HEAD',()=>fixture(async bucket=>{
+  const key='media/'+'5'.repeat(64)+'/voice.acb';
+  await bucket.put('banks/'+key,'0123456789',{httpMetadata:{contentType:'application/octet-stream'}});
+  const counted=countedBucket(bucket),cache=timedCache();
+  let allowed=true;
+  const data=resources({RESOURCES:counted.bucket,CAMPUS_R2_PREFIX:'banks'},{cache,allowMiss:async()=>allowed});
+  const cue=(range,method='GET')=>data.route(new Request('https://site.test/'+key,{method,headers:{Range:range}}));
+  const first=await cue('bytes=2-4');
+  assert.equal(first.status,206);assert.equal(await first.text(),'234');
+  assert.equal(first.headers.get('Content-Range'),'bytes 2-4/10');
+  assert.equal(first.headers.get('Content-Type'),'application/octet-stream');
+  assert.match(first.headers.get('Cache-Control'),/no-transform/);
+  allowed=false;
+  assert.equal(await(await cue('bytes=5-9')).text(),'56789');
+  assert.equal((await cue('bytes=5-9','HEAD')).headers.get('Content-Length'),'5');
+  assert.equal((await cue('bytes=10-13')).status,416);
+  assert.equal(await(await cue('bytes=0-')).text(),'0123456789');
+  assert.deepEqual(counted.calls,{get:1,head:0});
+}));
+test('large ACBs and cacheless deployments read only the requested R2 bytes',()=>fixture(async bucket=>{
+  for(const name of ['voice-large.acb','voice.acb']) {
+    const key='media/'+'6'.repeat(64)+'/'+name;
+    await bucket.put('banks/'+key,'0123456789');
+    const counted=countedBucket(bucket),get=counted.bucket.get;
+    counted.bucket.get=(path,options)=>{
+      assert.deepEqual(options?.range,{offset:3,length:4});
+      return get(path,options);
+    };
+    const data=resources({RESOURCES:counted.bucket,CAMPUS_R2_PREFIX:'banks'},{cache:name==='voice.acb'?null:timedCache()});
+    const response=await data.route(new Request('https://site.test/'+key,{headers:{Range:'bytes=3-6'}}));
+    assert.equal(response.status,206);assert.equal(await response.text(),'3456');
+    assert.deepEqual(counted.calls,{get:1,head:1});
+  }
+}));
+test('a cold ACB cue streams across chunks even if the cache write fails',async()=>{
+  const bucket={get:async()=>({
+    body:new ReadableStream({start(c){for(const part of ['012','345','678','9'])c.enqueue(new TextEncoder().encode(part));c.close();}}),
+    writeHttpMetadata(){},size:10,httpEtag:'"v1"',
+  })};
+  const cache={match:async()=>undefined,put:async()=>{throw new Error('unavailable');}};
+  const data=resources({RESOURCES:bucket,CAMPUS_R2_PREFIX:'banks'},{cache});
+  const response=await data.route(new Request('https://site.test/media/'+'c'.repeat(64)+'/voice.acb',{headers:{Range:'bytes=4-7'}}));
+  assert.equal(response.status,206);assert.equal(await response.text(),'4567');
+});
 test('pointer and negative caches expire while published old versions stay readable',()=>fixture(async bucket=>{
   const counted=countedBucket(bucket),cache=timedCache();
   const data=resources({RESOURCES:counted.bucket,CAMPUS_R2_PREFIX:'versions'},{cache});

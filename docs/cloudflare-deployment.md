@@ -66,7 +66,7 @@ npx wrangler dev --config wrangler.local.jsonc --port 8788
 
 Worker 缓存带版本或内容哈希的完整资源（单个不超过 8 MiB），版本指针缓存 30 秒，不存在的资源缓存 15 秒。资源状态接口共享版本指针缓存，缓存失效后先检查限流，再读取 R2。普通 GET 直接读取 R2；覆盖全文件的音频请求可建立完整缓存，供后续分段播放复用。登录、会话和 GitHub 协作响应不进入公共缓存，较大的媒体和下载包使用流式传输。
 
-使用 R2 自定义域名直连的媒体不经过上述 Worker 缓存和限流，需在该域名单独设置缓存规则，覆盖带哈希的图片及音频路径（包括 FLAC），并忽略这些不可变资源的查询参数。不要将此规则扩展到版本指针、登录或协作接口。
+使用 R2 自定义域名直连的媒体不经过上述 Worker 缓存和限流，需在该域名单独设置缓存规则，覆盖带哈希的图片及音频路径（包括 ACB 和 FLAC），并忽略这些不可变资源的查询参数。不要将此规则扩展到版本指针、登录或协作接口。
 
 ## Docker 更新器
 
@@ -86,7 +86,7 @@ Worker 缓存带版本或内容哈希的完整资源（单个不超过 8 MiB）�
 | `CAMPUS_UPDATE_INTERVAL` | 每轮完成后的检查间隔，默认 `21600` 秒 |
 | `CAMPUS_LOCAL_RELEASES_KEEP` | 本地发布保留数量，含当前版本，默认 `2`；`1` 仅保留当前版本，`0` 关闭自动清理 |
 | `CAMPUS_DOWNLOAD_WORKERS` | 下载并发，默认 `4` |
-| `CAMPUS_EXTRACT_WORKERS` | 解包并发，默认 `2` |
+| `CAMPUS_EXTRACT_WORKERS` | 原包语音索引并发，默认 `2` |
 | `CAMPUS_UPLOAD_WORKERS` | 上传并发，默认 `4` |
 
 游戏账号目录通过 `.env` 中的 `HATSUBOSHI_CREDENTIALS_DIR` 挂载为 `/credentials`，不要仅写在服务的 `.env.r2.local` 中。账号目录保持可写，以保存轮换后的令牌。
@@ -99,27 +99,19 @@ Worker 缓存带版本或内容哈希的完整资源（单个不超过 8 MiB）�
 # 在 docker-compose.yaml 所在目录执行
 docker compose logs -f --tail=100 updater
 # 手动检查更新，与自动更新共用锁
-docker compose exec updater python -m campus_story_index.runtime_update --once
+docker compose exec updater python -m index.runtime_update --once
 ```
 
 日志显示每个阶段和下次检查时间。R2 上传每十秒报告上传、跳过、失败数量与传输量；百分比按文件数计算，以 `R2: 发布完成` 为成功标志。失败后最多十五分钟重试。
 
-### 首次初始化选择对话语音编码
+### 剧情语音
 
-首次启动前在 `.env.r2.local` 中设置；完整 Docker 部署使用 `deploy/.env`：
+更新器从 `/runtime/cache/audio/banks/` 复用通过校验的 ACB 包，只上传章节实际引用的原包。同一内容只存一份，网页按索引请求对应字节范围。歌曲单独使用 FLAC。
 
-```dotenv
-CAMPUS_VOICE_FORMAT=aac
-CAMPUS_VOICE_BITRATE=128
-```
+- 使用资源自定义域名时，R2 CORS 需允许网站来源、`GET` 和 `HEAD`，允许请求头 `Range`，并暴露 `Content-Range`、`Content-Length` 和 `Accept-Ranges`。分片响应应为 `206`，范围与索引一致。
+- 经 Worker 读取时，最多 8 MiB 的 `voice.acb` 可整包缓存后按范围返回。`voice-large.acb` 仅请求指定区间。跨域读取失败或无法读取分片范围时，播放器可通过同源媒体路径重试。
 
-| 格式 | 后缀 | 码率 |
-| --- | --- | --- |
-| `flac`（默认） | `.flac` | 留空，8 级无损压缩 |
-| `mp3` | `.mp3` | 默认 128 kbps；支持 32/40/48/56/64/80/96/112/128/160/192/224/256/320 |
-| `aac` | `.m4a` | 默认 128 kbps；支持 32–320 的整数值 |
-
-码率可填 `128` 或 `128k`。设置保存在 `/runtime/voice-encoding.json`，重启沿用；显式指定不同设置会停止更新。尝试其他格式需使用独立 runtime，不能直接修改现有记录。歌曲始终使用 FLAC。
+详见[语音索引](voice-index.md)。
 
 ### 音乐资源
 

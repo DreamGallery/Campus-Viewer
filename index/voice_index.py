@@ -12,6 +12,7 @@ import shutil
 import tempfile
 
 from .adv import parse_script
+from .voice_bank import valid_range
 from .io import Snapshot, atomic_write, canonical, digest
 
 VOICE_FIELDS = {'{voice_asset_id}': 'voiceAssetId',
@@ -175,7 +176,8 @@ def audio_variants(voice, entries, cue_banks, clips_by_key):
                          'character_ids': sorted({c for e in contexts for c in e['character_ids']}),
                          'audio_file_id': clip['id'] if clip else None,
                          'audio_path': clip['path'] if clip else None,
-                         'audio_duration_ms': clip['duration_ms'] if clip else None})
+                         'audio_duration_ms': clip['duration_ms'] if clip else None,
+                         **({key: clip[key] for key in ('offset', 'length', 'bank_size')} if clip else {})})
     if not variants:
         variants.append({'voice_ref': reference, 'status': 'unresolved_parameter', 'entry_ids': [],
                          'character_ids': [], 'audio_file_id': None, 'audio_path': None})
@@ -266,8 +268,9 @@ def validate_script(script):
             raise ValueError('Choice text assigned a voice')
     for voice in voices.values():
         for variant in voice['audio_variants']:
-            if variant['status'] == 'verified' and not variant['audio_path']:
-                raise ValueError('Verified audio has no path')
+            if variant['status'] == 'verified' and not valid_range(
+                    variant['audio_path'], variant['offset'], variant['length'], variant['bank_size']):
+                raise ValueError('Verified audio has no valid bank range')
 
 
 def build_voice_index(catalog_path, stories_root, adv_root, audio_root, output):
@@ -279,12 +282,26 @@ def build_voice_index(catalog_path, stories_root, adv_root, audio_root, output):
     plan, audio = json.loads(plan_content), json.loads(audio_content)
     if plan['manifest_revision'] != audio['manifest_revision']:
         raise ValueError('Download plan and extraction metadata revisions differ')
+    resources = {row['name']: row for row in plan['resources']}
+    if (audio.get('schema_version') != '2.0.0'
+            or audio.get('source_md5') != {name: item['md5'] for name, item in resources.items()}):
+        raise ValueError('Voice bank metadata does not match the download plan')
+    checked = set()
     by_key = defaultdict(list)
     for clip in audio['clips']:
+        name = clip['bank'] + '.acb'
+        if (not valid_range(clip['path'], clip['offset'], clip['length'], clip['bank_size'])
+                or clip['path'] != 'banks/' + name or name not in resources
+                or resources[name]['size'] != clip['bank_size']):
+            raise ValueError(f'Invalid audio bank range: {clip["id"]}')
+        if name not in checked:
+            path = audio_root / clip['path']
+            if not path.is_file() or path.stat().st_size != clip['bank_size']:
+                raise ValueError(f'Missing or changed audio bank: {name}')
+            checked.add(name)
         by_key[(clip['bank'], clip['cue_name'])].append(clip)
-        path = audio_root / clip['path']
-        if not path.is_file() or path.stat().st_size != clip['bytes']:
-            raise ValueError(f'Missing or changed extracted audio: {clip["id"]}')
+    if checked != resources.keys():
+        raise ValueError('Incomplete audio bank index')
     entries_by_script = defaultdict(list)
     for entry in catalog['entries']:
         entries_by_script[entry['script_id']].append(entry)
@@ -346,12 +363,12 @@ def build_voice_index(catalog_path, stories_root, adv_root, audio_root, output):
         if Path(catalog_path).read_bytes() != catalog_content or (audio_root / 'audio-files.json').read_bytes() != audio_content:
             raise ValueError('Catalog/audio manifest changed during build')
         # Content-addressed builds make the small manifest switch atomic for readers.
-        code_hash = digest(b''.join(Path(__file__).with_name(name).read_bytes() for name in ['voice_index.py', 'adv.py']))
+        code_hash = digest(b''.join(Path(__file__).with_name(name).read_bytes() for name in ['voice_index.py', 'voice_bank.py', 'adv.py']))
         build_id = digest(canonical({'sources': sources, 'code_sha256': code_hash}).encode())[:24]
         destination = output / 'builds' / build_id
         destination.parent.mkdir(exist_ok=True)
         stats = {k: dict(sorted(v.items())) for k, v in counts.items()}
-        stats.update({'script_count': len(script_ids), 'audio_file_count': len(audio['clips']),
+        stats.update({'script_count': len(script_ids), 'audio_file_count': len(checked), 'audio_clip_count': len(audio['clips']),
                       'line_count': sum(s['line_count'] for s in summaries),
                       'voice_event_count': sum(s['voice_event_count'] for s in summaries),
                       'diagnostic_count': len(diagnostics)})

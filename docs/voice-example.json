@@ -46,7 +46,10 @@
         {
           "audio_duration_ms": 3633.0,
           "audio_file_id": "sud_vo_adv_cidol-amao-3-000_01:1",
-          "audio_path": "clips/sud_vo_adv_cidol-amao-3-000_01/0001.wav",
+          "audio_path": "banks/sud_vo_adv_cidol-amao-3-000_01.acb",
+          "offset": 6016,
+          "length": 58407,
+          "bank_size": 974368,
           "bank": "sud_vo_adv_cidol-amao-3-000_01",
           "character_ids": [],
           "entry_ids": [],

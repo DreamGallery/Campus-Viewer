@@ -290,6 +290,11 @@
     },
     "variant": {
       "type": "object",
+      "if": { "properties": { "status": { "const": "verified" } } },
+      "then": {
+        "required": ["offset", "length", "bank_size"],
+        "properties": { "audio_path": { "type": "string", "pattern": "^banks/[A-Za-z0-9_-]+[.]acb$" } }
+      },
       "required": [
         "voice_ref",
         "status",
@@ -328,6 +333,9 @@
             "null"
           ]
         },
+        "offset": { "type": "integer", "minimum": 1 },
+        "length": { "type": "integer", "minimum": 1 },
+        "bank_size": { "type": "integer", "minimum": 1 },
         "audio_path": {
           "type": [
             "string",

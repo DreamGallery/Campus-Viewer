@@ -2,7 +2,7 @@
 
 使用 Docker Hub 镜像下载、解包游戏资源并上传到 R2，供 Cloudflare 网页读取。需要 Docker 和 Compose v2。
 
-镜像：`dreamgallery/campus-r2-updater:cf28`，架构 `linux/amd64`。
+镜像：`dreamgallery/campus-r2-updater:cf29`，架构 `linux/amd64`。
 
 ## 配置与启动
 
@@ -31,6 +31,8 @@ docker compose logs -f --tail=100 updater
 
 ## 更新与数据
 
+原始剧情语音包保存在 `/runtime/cache/audio/banks/`。更新器校验后复用原包，按内容哈希上传网页实际引用的 ACB 文件。
+
 镜像标签格式为 `cfN`，其中 `N` 为递增的版本号。部署时固定使用已发布的版本；修改 `.env` 后执行 `docker compose pull updater` 和 `docker compose up -d updater`，保留原有挂载、账号目录和配置。
 
 `campus-r2-updater_runtime` 卷保存仓库、缓存、发布版本和增量基线。普通升级不要执行 `down -v`；同一 R2 前缀只运行一个更新器。
@@ -39,4 +41,4 @@ docker compose logs -f --tail=100 updater
 
 默认从游戏 API 获取 masterdb，Toolkit 配置使用 `API` 分支。容器无需开放入站端口，需要访问 GitHub、游戏资源服务和 R2。
 
-R2、OAuth、语音编码与资源保留规则见[Cloudflare 部署说明](../../docs/cloudflare-deployment.md)。
+R2、OAuth、语音分片读取与资源保留规则见[Cloudflare 部署说明](../../docs/cloudflare-deployment.md)。

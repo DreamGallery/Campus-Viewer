@@ -1,6 +1,6 @@
 import unittest
-from campus_story_index.pending_text import filename_hints
-from campus_story_index.web_assets import image_requests
+from index.pending_text import filename_hints
+from index.web_assets import image_requests
 
 
 class PendingTextTests(unittest.TestCase):

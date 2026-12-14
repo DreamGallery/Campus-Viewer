@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { Github } from './github';
 import { extractInfoFromCsvText, toCsvText, mergeTranslation, setCsvTranslator } from './upstream/csv';
 import { chapterVoiceMap } from './voice-map';
+import { voiceSource } from './voice-bank';
 import { completionPath, myStatusOf, validateRowsHtmlTags, saveDraft, completeStage, StaleRevisionError } from './upstream/workflow';
 const csv='id,name,text,trans,extra\r\n000,A,"one,\ntwo",,keep\r\n000,A,second,,keep2\r\ninfo,test.txt,,,metadata\r\n译者,old,,,';
 test('voice mapping follows CSV record positions and rejects stale or mismatched audio', () => {
@@ -276,4 +277,83 @@ test('task date pages use creation date in Shanghai, keep entire days, and prese
  assert.equal(pages[0].tasks.length,30);
  assert.deepEqual(pages[0].tasks.map(task => task.number),tasks.map(task => task.number));
  assert.equal(taskDatePages([]).length,0);
+});
+
+const cue = { url: '/audio/bank.acb', label: 'voice', offset: 1, length: 3, bank_size: 7 };
+const fakeDecode = async (bytes: Uint8Array) => new Blob([new Uint8Array(bytes)]);
+test('voice playback requests exact ranges, handles full banks and caches per cue', async t => {
+  const { signal } = new AbortController();
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, cue.url);
+    assert.equal(init.signal, signal);
+    requests.push(new Headers(init.headers).get('Range')!);
+    if (requests.length === 1) return new Response('abc', {status: 206, headers: {'Content-Range':'bytes 1-3/7'}});
+    return new Response('0abcdef', {headers: {'Content-Length':'7'}});
+  });
+  const legacy = {url: '/audio/legacy.flac', label: 'voice'};
+  assert.equal(voiceSource(legacy, signal, fakeDecode), legacy.url);
+  const first = await voiceSource(cue, signal, fakeDecode);
+  assert.ok(first instanceof Blob);
+  assert.equal(await first.text(), 'abc');
+  assert.equal(await voiceSource(cue, signal, fakeDecode), first);
+  const next = await voiceSource({...cue, offset: 4}, signal, fakeDecode);
+  assert.ok(next instanceof Blob);
+  assert.equal(await next.text(), 'def');
+  assert.deepEqual(requests, ['bytes=1-3', 'bytes=4-6']);
+});
+test('hidden Content-Range retries only the hashed media path through the same origin', async t => {
+  const path = '/media/' + 'a'.repeat(64) + '/voice-large.acb';
+  const url = 'https://assets.example.org/project' + path;
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
+    requests.push(target);
+    assert.equal(new Headers(init.headers).get('Range'), 'bytes=1-3');
+    return target === url ? new Response('bad', {status:206}) :
+      new Response('abc', {status:206, headers:{'Content-Range':'bytes 1-3/7'}});
+  });
+  const clip = await voiceSource({...cue, url}, new AbortController().signal, fakeDecode);
+  assert.ok(clip instanceof Blob);
+  assert.equal(await clip.text(), 'abc');
+  assert.deepEqual(requests, [url, path]);
+});
+test('invalid indexes, wrong ranges, failed or cancelled reads cannot populate the voice cache', async t => {
+  const clip = {...cue, url: '/audio/other.acb'};
+  const request = new AbortController();
+  const responses = [
+    new Response('bad', {status: 416}),
+    new Response('bad', {status: 206, headers: {'Content-Range': 'bytes 0-2/7'}}),
+    new Response('abc', {status: 206, headers: {'Content-Range': 'bytes 1-3/8'}}),
+    new Response('short'), new Response('oversize'),
+    new Response('0abcdef'), new Response('0abcdef'),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+  const load = async (item = clip) => voiceSource(item, request.signal, fakeDecode);
+  await assert.rejects(load({...clip, length: 0}), /index/);
+  await assert.rejects(load({...clip, offset: 5}), /index/);
+  for (let i = 0; i < 5; i++) await assert.rejects(load(), /voice/);
+  await assert.rejects(async () => voiceSource(clip, request.signal, async bytes => {
+    request.abort();
+    return fakeDecode(bytes);
+  }), {name: 'AbortError'});
+  assert.ok(await voiceSource(clip, new AbortController().signal, fakeDecode) instanceof Blob);
+  assert.equal(responses.length, 0);
+});
+test('decoded voice cache evicts least recently used cues and ignores oversized output', async t => {
+  const signal = new AbortController().signal;
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async () => { reads++; return new Response('0abcdef'); });
+  const load = (id: number) => voiceSource({...cue, url: '/audio/cache-' + id + '.acb'}, signal, fakeDecode);
+  for (let i = 0; i < 16; i++) await load(i);
+  await load(0);
+  await load(16);
+  await load(0);
+  assert.equal(reads, 17);
+  await load(1);
+  assert.equal(reads, 18);
+  const large = {...cue, url: '/audio/long.acb'};
+  const oversized = new Blob([new Uint8Array(16 * 1024 * 1024 + 1)]);
+  await voiceSource(large, signal, async () => oversized);
+  await voiceSource(large, signal, fakeDecode);
+  assert.equal(reads, 20);
 });

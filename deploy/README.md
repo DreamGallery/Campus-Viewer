@@ -33,12 +33,12 @@ docker compose logs -f --tail=100 updater
 
 ```sh
 # 手动检查资源更新，与自动更新共用锁
-docker compose exec updater python -m campus_story_index.runtime_update --once
+docker compose exec updater python -m index.runtime_update --once
 # 更新代码后重新构建
 docker compose up -d --build
 ```
 
-`CAMPUS_UPDATE_INTERVAL` 控制间隔秒数；`CAMPUS_DOWNLOAD_WORKERS`、`CAMPUS_EXTRACT_WORKERS` 控制下载和解包并发。首次启动可设置[对话语音编码](../docs/cloudflare-deployment.md#首次初始化选择对话语音编码)，歌曲保持 FLAC。
+`CAMPUS_UPDATE_INTERVAL` 控制间隔秒数；`CAMPUS_DOWNLOAD_WORKERS`、`CAMPUS_EXTRACT_WORKERS` 控制下载和语音包索引并发。剧情语音由浏览器按需读取原包片段，反向代理需保留 Range 请求头和 206 响应。歌曲使用 FLAC。
 
 默认 `CAMPUS_MASTER_SOURCE=api`，从游戏 API 获取完整 masterdb。设置为 `git` 可使用 Git 数据源，此时可移除 `/credentials` 挂载；API 失败不会自动回退。
 

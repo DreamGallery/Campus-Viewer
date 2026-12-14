@@ -4,34 +4,34 @@
 
 ## 数据链路
 
-`story-index.json → script_id → 原始 ADV + CSV → voice_events → 音频包内部 cue → FLAC / MP3 / AAC（由初始化配置决定）`
+`story-index.json → script_id → 原始 ADV + CSV → voice_events → ACB 内部 cue → HCA 字节范围`
 
 CSV 的 `id` 大量重复，不能用作逐句关联键。原始 ADV 来自 Campus-adv-txts 的 `Resource/adv_*.txt`。资源请求与解密流程参考 HatsuboshiWebsite，音频解码使用 vgmstream。`vendor/octodb.proto` 与生成的 Python 协议代码来自 HatsuboshiToolkit。
 
 ## 运行
 
-在项目根目录执行；需要 FFmpeg，本地编译解码器还需要 Git、CMake 和 C/C++ 编译器。
+在项目根目录执行。编译元数据读取工具需要 Git、CMake 和 C/C++ 编译器。
 
 ```bash
 .venv/bin/pip install -r requirements-audio.txt
 sh scripts/build_vgmstream.sh
 
-.venv/bin/python -m campus_story_index.audio_download \
+.venv/bin/python -m index.audio_download \
   --adv /path/to/Campus-adv-txts/Resource \
   --catalog generated/story-index.json \
   --config-repo /path/to/HatsuboshiToolkit \
   --config-ref API \
   --refresh-manifest --workers 8
 
-.venv/bin/python -m campus_story_index.audio_extract \
+.venv/bin/python -m index.audio_extract \
   --decoder tools/vgmstream-build/cli/vgmstream-cli --workers 6
 
-.venv/bin/python -m campus_story_index.voice_index \
+.venv/bin/python -m index.voice_index \
   --stories /path/to/Campus-Story \
   --adv /path/to/Campus-adv-txts/Resource
 ```
 
-初次使用先按 README 生成剧情目录。更新 CSV/masterdata 后也需要先重建该目录，再刷新下载计划、解包并构建语音索引；构建器拒绝混用不同输入快照。可用 `--plan-only` 只生成下载计划；已有清单时可省略 `--refresh-manifest` 和配置参数。也可通过 `--config` 指定兼容的配置文件。
+初次使用先按 README 生成剧情目录。更新 CSV/masterdata 后也需要先重建该目录，再刷新下载计划、校验原包并构建语音索引；构建器拒绝混用不同输入快照。可用 `--plan-only` 只生成下载计划；已有清单时可省略 `--refresh-manifest` 和配置参数。也可通过 `--config` 指定兼容的配置文件。
 
 配置仅用于资源请求，不写入索引或日志。这些命令在本地下载和处理资源，R2 发布由 Docker 更新流程负责。同步源 Git 仓库需单独执行，生成器不会自行 pull。
 
@@ -43,10 +43,9 @@ sh scripts/build_vgmstream.sh
 |---|---|
 | `data/audio/OctoManifest.json` | 资源清单缓存 |
 | `data/audio/download-plan.json` | 需要的资源、cue 和输入快照 |
-| `data/audio/banks/` | 校验过的 ACB/AWB 原文件 |
-| `data/audio/clips/<bank>/<stream_index>.<flac/mp3/m4a>` | 拆分音频，使用数字流序号避免重名覆盖 |
-| `data/audio/bank-manifests/` | 每包的 cue、SHA-256、采样率、时长与完成记录 |
-| `data/audio/audio-files.json` | 汇总音频目录 |
+| `data/audio/banks/` | 校验过的 ACB 原包，内含 AFS2 音频表 |
+| `data/audio/bank-manifests/` | 原包 MD5、解码器哈希、流元数据及其校验值 |
+| `data/audio/audio-files.json` | 每个 cue 的路径、字节范围、采样率、声道和时长 |
 | `generated/voice-index/manifest.json` | 当前索引入口、统计、快照及分片路径 |
 | `generated/voice-index/builds/<build_id>/scripts/` | 每个剧情一个 JSON 分片 |
 | `generated/voice-index/builds/<build_id>/diagnostics.json` | 待核对项目 |
@@ -78,12 +77,11 @@ sh scripts/build_vgmstream.sh
 5. `{voice_asset_id}`、`{voice_asset_id_01}`、`{voice_asset_id_02}` 分别由 masterdata 的 `voiceAssetId`、`voiceAssetId1`、`voiceAssetId2` 按入口上下文解析。同一脚本可有多种角色语音，网站应先选择剧情入口上下文，再展示适用变体。
 6. 同时索引专用剧情音频、通用角色反应音及动态语音。选项没有自动语音关联；`no_explicit_voice` 只表示当前解析范围内没有直接关联，不表示游戏中一定无声。嵌入时间轴内容尚未展开。
 
-## 下载与解包规则
+## 原包校验与播放
 
-- 按实际语音引用生成计划，包含通用反应音和动态变体。
-- 下载流式写临时文件，大小和 MD5 通过后发布；有超时、有限重试和并发上限。重复执行复用完整且校验通过的文件，不支持单文件 HTTP 分段续传。
-- 解包使用参数数组而非 shell 拼接；逐包暂存、校验音频头和解码器元数据、记录 SHA-256 后发布完成清单。
-- 源文件成功或失败都保留；失败单独记录。再次执行校验缓存，可以重试失败包。
-- 译文与原始脚本不改写；发布索引前校验输入未变化，保存源哈希用于追溯。
+1. 下载时核对文件大小和 MD5。索引器解析 ACB 的 `AwbFile` 与 AFS2 偏移表，用 HCA 帧数和帧长排除对齐填充，再用 vgmstream 核对流顺序、cue、采样数和声道。原包校验失败时本轮不发布。
+2. 每个已验证的变体包含 `audio_path`、从零开始的字节偏移 `offset`、片段字节数 `length` 和原包总字节数 `bank_size`。网页把路径映射到 `/audio/<包名>.acb` 或按 SHA-256 定址的媒体 URL。本地 Vite 使用 `CAMPUS_AUDIO_BANKS` 指向原包目录。
+3. 点击播放时请求 `Range: bytes=offset-(offset+length-1)`。浏览器核对 206 的范围和长度。若服务返回 200，仅在完整包大小与索引相符且不超过 64 MiB 时截取所需片段。
+4. 浏览器按需加载 WebAssembly 解码器，在内存中生成 PCM 音频。最近播放的片段按 URL 和范围复用，最多缓存 16 条、合计 16 MiB。切换语音会取消未完成的读取。
 
-对话语音默认 FLAC 8 级；Docker 首次初始化可选 MP3/AAC 及码率，详见[编码配置](cloudflare-deployment.md#首次初始化选择对话语音编码)。直接运行解包 CLI 时使用 `--format mp3 --bitrate 128` 或 `--format aac --bitrate 128`。
+网页包含预编译的 `src/workbench/hca.wasm`。如需重新构建，先执行 `sh scripts/build_vgmstream.sh`，再使用 Zig 0.13.0 执行 `sh scripts/build_hca_wasm.sh`。解码器复用 vgmstream 的 clHCA，许可见 [vgmstream-LICENSE.txt](../public/vgmstream-LICENSE.txt)。

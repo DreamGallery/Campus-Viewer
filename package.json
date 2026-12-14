@@ -11,7 +11,7 @@
     "dev:api": "node --env-file=.env.oauth.local server/app.mjs",
     "test:api": "node --test server/*.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "test:workbench": "esbuild src/workbench/workflow.test.ts src/workbench/export.test.ts --bundle --platform=node --format=esm --define:import.meta.env={} --outdir=.test-build && node --test .test-build/*.js",
+    "test:workbench": "esbuild src/workbench/*.test.ts --loader:.wasm=dataurl --bundle --platform=node --format=esm --define:import.meta.env={} --outdir=.test-build && node --test .test-build/*.js",
     "dev:cloudflare": "wrangler dev --port 8788",
     "build:cloudflare": "node scripts/build_cloudflare.mjs && wrangler deploy --dry-run",
     "test:cloudflare": "node --test cloudflare/*.test.mjs"

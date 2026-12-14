@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from campus_story_index.web_assets import extract_one
+from index.web_assets import extract_one
 
 
 class WebAssetTests(unittest.TestCase):
@@ -32,8 +32,8 @@ class WebAssetTests(unittest.TestCase):
                 obj = SimpleNamespace(type=SimpleNamespace(name='Texture2D'), read=lambda: data)
                 unity = SimpleNamespace(load=lambda _: SimpleNamespace(objects=[obj]))
                 with patch.dict('sys.modules', {'UnityPy': unity}), \
-                        patch('campus_story_index.web_assets.download_one', return_value={'status': 'cached'}), \
-                        patch('campus_story_index.web_assets.decode_header', side_effect=lambda payload, _: payload):
+                        patch('index.web_assets.download_one', return_value={'status': 'cached'}), \
+                        patch('index.web_assets.decode_header', side_effect=lambda payload, _: payload):
                     result = extract_one(item, '', cache, output)
                     path = root / result['path']
                     self.assertTrue(path.name.endswith('.native-v1.webp'))

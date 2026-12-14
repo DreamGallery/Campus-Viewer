@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from campus_story_index.adv import parse_command, parse_script
-from campus_story_index.audio_download import bank_for_cue, download_one, valid_download, make_plan
-from campus_story_index.audio_extract import decode_bank
-from campus_story_index.voice_index import align_csv, audio_variants, make_script, match_voice, speaker_resolver
+from index.adv import parse_command, parse_script
+from index.audio_download import bank_for_cue, download_one, valid_download, make_plan
+from index.audio_extract import decode_bank
+from index.voice_index import align_csv, audio_variants, make_script, match_voice, speaker_resolver
 
 
 def command(tag, attrs='', start=0, duration=2):
@@ -163,9 +163,13 @@ class AdvAndVoiceTest(unittest.TestCase):
     def test_dynamic_bindings_keep_contexts(self):
         entries = [{'id': 'a', 'character_ids': ['amao'], 'voice_bindings': [{'source_field': 'voiceAssetId', 'asset_id': 'sud_a'}]},
                    {'id': 'b', 'character_ids': ['hski'], 'voice_bindings': [{'source_field': 'voiceAssetId', 'asset_id': 'sud_b'}]}]
-        clips = {('sud_a', 'sud_a'): [{'id': 'clip_a', 'path': 'clips/a.wav', 'duration_ms': 1000}]}
+        clips = {('sud_a', 'sud_a'): [{'id': 'clip_a', 'path': 'banks/sud_a.acb', 'duration_ms': 1000,
+                                      'offset': 512, 'length': 950, 'bank_size': 2000}]}
         result = audio_variants({'voice_ref': '{voice_asset_id}'}, entries, {'sud_a': 'sud_a', 'sud_b': 'sud_b'}, clips)
         self.assertEqual(result[0]['status'], 'verified')
+        self.assertEqual(result[0]['offset'], 512)
+        self.assertEqual(result[0]['length'], 950)
+        self.assertEqual(result[0]['bank_size'], 2000)
         self.assertEqual(result[0]['entry_ids'], ['a'])
         self.assertEqual(result[1]['status'], 'cue_not_found')
 
@@ -226,7 +230,7 @@ class DownloadTest(unittest.TestCase):
     def test_existing_download_checked_by_md5_and_size(self):
         file = self.root / 'test.acb'
         file.write_bytes(self.content)
-        with patch('campus_story_index.audio_download.requests.get', side_effect=AssertionError('should not request')):
+        with patch('index.audio_download.requests.get', side_effect=AssertionError('should not request')):
             self.assertEqual(download_one(self.item, 'https://example/{o}', self.root)['status'], 'cached')
         file.write_bytes(b'x' * len(self.content))
         self.assertFalse(valid_download(file, self.item))
@@ -234,7 +238,7 @@ class DownloadTest(unittest.TestCase):
     def test_bad_download_does_not_delete_previous_source(self):
         file = self.root / 'test.acb'
         file.write_bytes(b'original')
-        with patch('campus_story_index.audio_download.requests.get') as mock:
+        with patch('index.audio_download.requests.get') as mock:
             mock.return_value.__enter__.return_value.status_code = 200
             mock.return_value.__enter__.return_value.iter_content.return_value = [b'bad']
             result = download_one(self.item, 'https://example/{o}', self.root, retries=1)
@@ -246,7 +250,7 @@ class DownloadTest(unittest.TestCase):
         banks = self.root / 'banks'
         banks.mkdir()
         (banks / 'test.acb').write_bytes(self.content)
-        with patch('campus_story_index.audio_extract.subprocess.run') as mock:
+        with patch('index.audio_extract.subprocess.run') as mock:
             mock.return_value.returncode = 1
             result = decode_bank(self.item, None, self.root, '/decoder', 'hash')
         self.assertEqual(result['status'], 'failed')

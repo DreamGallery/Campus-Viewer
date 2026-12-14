@@ -9,6 +9,14 @@ import re
 import time
 from threading import Event, Lock, Thread
 from .parallel import map_bounded
+from .voice_bank import valid_range
+
+# Must match MAX_CACHE_BYTES in cloudflare/resources.mjs.
+MAX_CACHED_BANK = 8 * 1024 * 1024
+MEDIA_TYPES = {
+    '.acb': 'application/octet-stream', '.flac': 'audio/flac',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4',
+}
 
 
 def settings():
@@ -111,10 +119,17 @@ def list_media(s3, bucket, prefix, namespace="media"):
 def catalog_media(stage, files):
     """Resolve only local media referenced by the published catalog."""
     urls = set()
+    bank_sizes = {}
     folders = {'/audio/': 'audio', '/assets/images/': 'web/assets/images'}
 
     def collect(value):
         if isinstance(value, dict):
+            url = value.get('url')
+            if isinstance(url, str) and url.startswith('/audio/') and url.endswith('.acb'):
+                offset, length, size = (value.get(k) for k in ('offset', 'length', 'bank_size'))
+                if (not valid_range('banks/' + url.removeprefix('/audio/'), offset, length, size) or
+                        bank_sizes.setdefault(url, size) != size):
+                    raise ValueError('Invalid voice bank range: ' + url)
             for item in value.values(): collect(item)
         elif isinstance(value, list):
             for item in value: collect(item)
@@ -135,6 +150,8 @@ def catalog_media(stage, files):
             raise ValueError('Invalid catalog media path')
         if not path.is_file():
             raise FileNotFoundError('Missing catalog media: ' + url)
+        if url in bank_sizes and path.stat().st_size != bank_sizes[url]:
+            raise ValueError('Voice bank size mismatch: ' + url)
         result[url] = path
     return result
 
@@ -173,10 +190,13 @@ def publish_release(root, release, s3=None):
             raise RuntimeError('Immutable object collision: ' + key)
         except ClientError as exc:
             if str(exc.response['Error']['Code']) not in ('404', 'NoSuchKey', 'NotFound'): raise
+        cache_control = 'no-store' if key.startswith('downloads/') else 'public, max-age=31536000, immutable'
+        if key.endswith('.acb'):
+            cache_control += ', no-transform'
         s3.upload_file(str(path), bucket, prefix+'/'+key, Callback=progress.transferred, ExtraArgs={
-            'ContentType': 'application/gzip' if key.startswith('downloads/') else ({'.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4'}.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or 'application/octet-stream'),
+            'ContentType': 'application/gzip' if key.startswith('downloads/') else (MEDIA_TYPES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or 'application/octet-stream'),
             **({'ContentDisposition': 'attachment; filename="'+path.name+'"'} if key.startswith('downloads/') else {}),
-            'CacheControl': 'no-store' if key.startswith('downloads/') else 'public, max-age=31536000, immutable', 'Metadata': {'sha256': sha}})
+            'CacheControl': cache_control, 'Metadata': {'sha256': sha}})
         return 'uploaded'
 
     def batch(label, jobs, workers=None):
@@ -199,7 +219,12 @@ def publish_release(root, release, s3=None):
     media = {}
     jobs = {}
     for url, path in local_media.items():
-        key = 'media/' + digest(path) + '/' + path.name
+        name = path.name
+        if path.suffix == '.acb':
+            # Identical banks may have several local names. Keep one immutable
+            # object and let the Worker distinguish bounded cache fills from large files.
+            name = 'voice.acb' if path.stat().st_size <= MAX_CACHED_BANK else 'voice-large.acb'
+        key = 'media/' + digest(path) + '/' + name
         media[url] = (public_base + '/' + prefix if public_base else '') + '/' + key
         jobs.setdefault(key, path)
     batch('图片与语音', [(path, key) for key, path in jobs.items()])

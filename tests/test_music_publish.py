@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from test_r2_publish import S3
-from campus_story_index.music_publish import publish_music, prepare_library
-from campus_story_index.r2_publish import digest
+from index.music_publish import publish_music, prepare_library
+from index.r2_publish import digest
 
 class MusicPublishTests(unittest.TestCase):
     def library(self, root):
@@ -63,7 +63,7 @@ class MusicPublishTests(unittest.TestCase):
             path = root / 'library.json'; library = json.loads(path.read_text())
             library['tracks'].append({**library['tracks'][0], 'id': 'another'})
             path.write_text(json.dumps(library))
-            with patch('campus_story_index.music_publish.digest', wraps=digest) as hashed:
+            with patch('index.music_publish.digest', wraps=digest) as hashed:
                 rewritten, jobs = prepare_library(root, 'test', '')
             self.assertEqual(hashed.call_count, 2)
             self.assertEqual(len(jobs), 2)

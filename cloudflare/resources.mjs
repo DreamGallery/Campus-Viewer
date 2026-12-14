@@ -15,6 +15,32 @@ function byteRange(raw, size) {
   const end = first !== null && last !== null ? Math.min(last, size - 1) : size - 1;
   return start < 0 || start > end || start >= size ? null : {start, end};
 }
+
+// While a cold bank is being cached, stream only the requested cue to the
+// client. Cancelling our reader must not wait for the cache's tee branch.
+function sliceBody(body, start, end) {
+  const reader = body.getReader();
+  let offset = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      while (offset <= end) {
+        const {done, value} = await reader.read();
+        if (done) throw error(503);
+        const from = Math.max(0, start - offset);
+        const to = Math.min(value.byteLength, end + 1 - offset);
+        offset += value.byteLength;
+        if (from < to) controller.enqueue(value.subarray(from, to));
+        if (offset > end) {
+          controller.close();
+          void reader.cancel().catch(() => {});
+        }
+        if (from < to) return;
+      }
+    },
+    cancel(reason) { void reader.cancel(reason).catch(() => {}); },
+  });
+}
+
 export function resources(env, options = {}) {
   const prefix = safe(env.CAMPUS_R2_PREFIX || 'campus-v1');
   const bucket = env.RESOURCES;
@@ -138,22 +164,25 @@ export function resources(env, options = {}) {
   async function stream(request, key, download=false, immutable=false, scope) {
     key = await resolveFile(safe(key), scope);
     const ttl = download ? 0 : IMMUTABLE_TTL;
+    const cacheBank = key.endsWith('/voice.acb') && cache();
     let full = ttl && await matchCache(key);
     if (full?.status === 404) throw error(404);
     let metadata;
     if (full) metadata = full.headers;
-    else if (request.method === 'HEAD' || request.headers.has('Range')) {
+    else if (request.method === 'HEAD' || (request.headers.has('Range') && !cacheBank)) {
       await beforeRead(scope);
       const head = await bucket.head(prefix + '/' + key);
       if (!head) return missing(key, ttl, scope);
       metadata = objectResponse(head).headers;
     } else {
-      // A normal GET needs no preceding HEAD; R2 returns metadata with the body.
+      // One GET warms the complete small bank on the first cue. Large banks
+      // and deployments without Cache API keep bounded R2 range reads.
       full = await fullObject(key, ttl, scope);
       metadata = full.headers;
     }
     const headers = new Headers(metadata);
     headers.set('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-store');
+    if (key.endsWith('.acb')) headers.append('Cache-Control', 'no-transform');
     if(download) headers.set('Content-Disposition', 'attachment; filename="'+key.split('/').pop()+'"');
     if(matchesEtag(request.headers.get('If-None-Match'), headers.get('ETag'))) {
       discard(full); headers.delete('Content-Length');
@@ -176,10 +205,16 @@ export function resources(env, options = {}) {
         full ||= await fullObject(key, ttl, scope);
         return new Response(full.body, {status:206, headers});
       }
-      discard(full);
       const hit = ttl && await matchCache(key, {Range:`bytes=${start}-${end}`});
-      if (hit?.status === 206) return new Response(hit.body, {status:206, headers});
+      if (hit?.status === 206 && hit.headers.get('Content-Range') === headers.get('Content-Range')) {
+        discard(full);
+        return new Response(hit.body, {status:206, headers});
+      }
       discard(hit);
+      if (cacheBank && full && size <= MAX_CACHE_BYTES) {
+        return new Response(sliceBody(full.body, start, end), {status:206, headers});
+      }
+      discard(full);
       await beforeRead(scope);
       const obj = await bucket.get(prefix+'/'+key, {range:{offset:start,length:end-start+1}});
       if (!obj) return missing(key, ttl, scope);

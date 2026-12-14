@@ -2,7 +2,7 @@
 
 离线读取 `gakumasu-diff` 和 `Campus-Story/CSV`，生成统一的剧情目录。五个一级分类为：**主线、角色、辅助卡、活动、其他**。
 
-实现位于仓库根目录 `campus_story_index/`；下列命令均在仓库根目录运行。
+实现位于仓库根目录 `index/`；下列命令均在仓库根目录运行。
 
 ## 使用
 
@@ -11,7 +11,7 @@
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m campus_story_index \
+.venv/bin/python -m index \
   --masterdata /path/to/gakumasu-diff \
   --stories /path/to/Campus-Story \
   --output generated/story-index.json \
@@ -67,10 +67,10 @@ python3 -m venv .venv
 
 语音索引沿用剧情目录的 `script_id`，从原始 ADV 脚本读取文本、分支、时间轴和语音引用，并核对音频包内部 cue 名称；不依赖 CSV 中重复的 `id` 或音频文件排序。
 
-索引入口为 `generated/voice-index/manifest.json`，按剧情加载分片；音频位于 `data/audio/clips/`。台词关联语音与时间段内的伴随语音分开保存，未能确定的对应关系保留诊断。
+索引入口为 `generated/voice-index/manifest.json`，按剧情加载分片；原始 ACB 位于 `data/audio/banks/`，按每条 HCA 的字节偏移和长度读取。台词关联语音与时间段内的伴随语音分开保存，未能确定的对应关系保留诊断。
 
 安装额外依赖 `requirements-audio.txt` 后，按 [语音索引使用说明](voice-index.md) 运行。字段约束见 [分片 JSON Schema](voice-index.schema.json)。`.gitignore` 排除音频、下载缓存、编译工具和生成索引。
 
 ## 网页接入
 
-`campus_story_index.web_assets` 按需下载、解包网页图片，`campus_story_index.web_export` 将完整索引转换成按分类/角色加载的网页分片。网页和更新器在同一仓库，部署见 [Docker 说明](../deploy/README.md)。
+`index.web_assets` 按需下载、解包网页图片，`index.web_export` 将完整索引转换成按分类/角色加载的网页分片。网页和更新器在同一仓库，部署见 [Docker 说明](../deploy/README.md)。

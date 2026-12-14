@@ -201,17 +201,16 @@ function Speaker({ name, index, choice }: { name: string; index: number; choice:
   const [failed, setFailed] = useState(false);
   return <div className="work-speaker"><span className="work-speaker-avatar">{avatar && !failed ? <img src={avatar} alt="" loading="lazy" onError={() => setFailed(true)} /> : <UserRound size={24} aria-hidden="true" />}</span><small>{String(index + 1).padStart(3, '0')} · {label}</small></div>;
 }
-const EditorRow = memo(function EditorRow({ row, index, clips, busy, onChange, onPlay }: {
+const EditorRow = memo(function EditorRow({ row, index, clips, busy, onChange, activeVoice, selectVoice }: {
   row: CsvDataLine; index: number; clips?: VoiceLine['clips']; busy: boolean;
-  onChange: (index: number, value: string) => void; onPlay: (audio: HTMLAudioElement) => void;
+  onChange: (index: number, value: string) => void; activeVoice: boolean; selectVoice: (row: number | null) => void;
 }) {
   const speaker = <Speaker name={row.name} index={index} choice={row.id === 'select'} />;
-  return <article className="work-row"><div className="work-original">{clips?.length ? <VoicePlayer clips={clips} row={index + 1} speaker={speaker} onPlay={onPlay} /> : speaker}<p>{textBody(row.text)}</p></div><TranslationInput index={index} source={row.text} value={row.trans} disabled={busy} onChange={trans => onChange(index, trans)} /></article>;
+  return <article className="work-row"><div className="work-original">{clips?.length ? <VoicePlayer clips={clips} row={index + 1} speaker={speaker} active={activeVoice} select={selectVoice} /> : speaker}<p>{textBody(row.text)}</p></div><TranslationInput index={index} source={row.text} value={row.trans} disabled={busy} onChange={trans => onChange(index, trans)} /></article>;
 });
 export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voices?: ChapterVoices }) {
   useSyncExternalStore(subscribeWorkUsers, workUsersVersion);
-  const playingAudio = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => () => { playingAudio.current?.pause(); }, []);
+  const [activeVoice, selectVoice] = useState<number | null>(null);
   const [doc, setDoc] = useState<CsvTextInfo | null>(null), [sourceHash, setSourceHash] = useState(''), [auth, setAuth] = useState<Auth | null>(null), [task, setTask] = useState<DocTask | null>(null);
   const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [role, setRole] = useState<TrackKey>('tr'), [search, setSearch] = useState(''), [onlyEmpty, setOnlyEmpty] = useState(false), [changed, setChanged] = useState(false);
   usePageLoading((!doc || !auth) && !error);
@@ -325,10 +324,6 @@ export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voice
     setDoc(d => d && ({ ...d, data: d.data.map((r, n) => n === index ? { ...r, trans } : r) }));
     setChanged(true);
   }, []);
-  const playVoice = useCallback((audio: HTMLAudioElement) => {
-    if (playingAudio.current !== audio) playingAudio.current?.pause();
-    playingAudio.current = audio;
-  }, []);
   function applySearch(query: string, empty: boolean) {
     if (!doc) return;
     // Keep row identities until the next search/filter action, even when translations change.
@@ -370,7 +365,7 @@ export function ChapterWorkbench({ scriptId, voices }: { scriptId: string; voice
           onKeyDown={e => { if (e.key === 'Enter' && (composingSearch.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)) e.preventDefault(); }} />
       </form>
       <button aria-pressed={onlyEmpty} onClick={() => { const next = !onlyEmpty; setOnlyEmpty(next); applySearch(searchResults.query, next); }}>只看未翻译</button><span>编辑自动保存到此浏览器；上传需点击「保存 GitHub 草稿」</span>
-    </div><div className="work-rows">{rows?.map(({ row, i }) => <EditorRow key={i} row={row} index={i} clips={voiceMap.get(i)?.clips} busy={busy} onChange={updateTranslation} onPlay={playVoice} />)}</div></> : !error && <p>正在读取原文…</p>}
+    </div><div className="work-rows">{rows?.map(({ row, i }) => <EditorRow key={i} row={row} index={i} clips={voiceMap.get(i)?.clips} busy={busy} onChange={updateTranslation} activeVoice={activeVoice === i + 1} selectVoice={selectVoice} />)}</div></> : !error && <p>正在读取原文…</p>}
     {doc && auth?.canCollaborate && ((remoteReady && task) || lengthConfirmation || error || busy) && <footer className="work-editor-actions">{remoteReady && task && <div className="work-toolbar"><button disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(false))}>保存 GitHub 草稿</button><button className="work-primary" disabled={busy || active?.activeRole !== role} onClick={() => run(() => submit(true))}>完成{role === 'tr' ? '翻译' : '校对'}</button></div>}    {lengthConfirmation && doc && <div className="work-length-confirm" role="alert">
       <strong>有 {longLines(doc.data).length} 行译文超过 21 字</strong>
       <p>{longLines(doc.data).map(w => `第 ${w.row} 条台词的第 ${w.line} 行（${w.length} 字）`).join('、')}</p>

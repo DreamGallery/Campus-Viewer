@@ -4,8 +4,8 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
-from campus_story_index.runtime_update import publish
-from campus_story_index.game_package import snapshot, stretch_size, classify, safe_name
+from index.runtime_update import publish
+from index.game_package import snapshot, stretch_size, classify, safe_name
 
 
 def manifest(revision):
@@ -15,8 +15,9 @@ def manifest(revision):
 
 class ArchiveTests(unittest.TestCase):
     def setup_files(self, root):
-        for path in ['cache/web/catalog/manifest.json', 'cache/audio/clips/a.wav', 'repos/story/CSV/a.csv', 'repos/adv/Resource/a.txt']:
+        for path in ['cache/web/catalog/manifest.json', 'cache/audio/banks/a.acb', 'repos/story/CSV/a.csv', 'repos/adv/Resource/a.txt']:
             file = root / path; file.parent.mkdir(parents=True, exist_ok=True); file.write_text('test')
+        (root / 'cache/audio/download-plan.json').write_text(json.dumps({'resources':[{'name':'a.acb','size':4}]}))
 
     def test_baseline_dedup_and_retains_five_incremental_packages(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -25,7 +26,7 @@ class ArchiveTests(unittest.TestCase):
                 dest = root / 'fake-output'; dest.mkdir(exist_ok=True)
                 (dest / 'game.txt').write_text('decoded game output')
                 return dest
-            with patch('campus_story_index.resource_archive.build_package', side_effect=package) as build:
+            with patch('index.resource_archive.build_package', side_effect=package) as build:
                 publish(root, root / 'cache', root / 'repos', manifest(62))
                 build.assert_not_called()
                 self.assertEqual(json.loads((root/'current/resource-versions.json').read_text())['versions'], [])
@@ -40,7 +41,7 @@ class ArchiveTests(unittest.TestCase):
                     self.assertEqual(archive.getnames(),['game.txt'])
 
     def test_archive_normalizes_docker_metadata_and_extracts_readable_files(self):
-        from campus_story_index.resource_archive import portable_archive_member
+        from index.resource_archive import portable_archive_member
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); self.setup_files(root)
             dest = root / 'fake-output'
@@ -56,7 +57,7 @@ class ArchiveTests(unittest.TestCase):
                 member.pax_headers = {'SCHILY.mode': '0', 'SCHILY.acl.access': 'restricted'}
                 return member
             publish(root, root / 'cache', root / 'repos', manifest(62))
-            with patch('campus_story_index.resource_archive.build_package', return_value=dest), \
+            with patch('index.resource_archive.build_package', return_value=dest), \
                     patch.object(tarfile.TarFile, 'gettarinfo', docker_metadata):
                 publish(root, root / 'cache', root / 'repos', manifest(63))
             index = json.loads((root / 'current/resource-versions.json').read_text())
@@ -78,7 +79,7 @@ class ArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);self.setup_files(root)
             first=publish(root,root/'cache',root/'repos',manifest(62))
-            with patch('campus_story_index.resource_archive.build_package',side_effect=RuntimeError('failed')):
+            with patch('index.resource_archive.build_package',side_effect=RuntimeError('failed')):
                 with self.assertRaises(RuntimeError):publish(root,root/'cache',root/'repos',manifest(63))
             self.assertEqual((root/'current').resolve().name,first)
             self.assertEqual(json.loads((root/'current/resource-snapshot.json').read_text())['revision'],'62')
@@ -95,7 +96,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(snapshot(data),{})
 
     def test_incremental_download_skips_unchanged_and_tracks_removals(self):
-        from campus_story_index.game_package import build_package
+        from index.game_package import build_package
         before=snapshot(manifest(62))
         current=manifest(63)
         unchanged={'name':'adv_keep.txt','size':1,'md5':'same'}
@@ -107,7 +108,7 @@ class ArchiveTests(unittest.TestCase):
             dest.mkdir(parents=True,exist_ok=True);(dest/item['name']).write_text('x');return {'status':'downloaded'}
         def extract(kind,item,raw,dest):
             (dest/item['name']).write_text('decoded')
-        with tempfile.TemporaryDirectory() as temp, patch('campus_story_index.game_package.configure_unity'), patch('campus_story_index.game_package.download_one',side_effect=download) as fetch, patch('campus_story_index.game_package.extract_item',side_effect=extract):
+        with tempfile.TemporaryDirectory() as temp, patch('index.game_package.configure_unity'), patch('index.game_package.download_one',side_effect=download) as fetch, patch('index.game_package.extract_item',side_effect=extract):
             output=build_package(Path(temp),current,before)
             self.assertEqual(fetch.call_count,1)
             info=json.loads((output/'package.json').read_text())
@@ -130,7 +131,7 @@ class UnicodeResourceNameTests(unittest.TestCase):
         sample = manifest(62)
         sample['resourceList'][0]['name'] = name
         self.assertIn('resourceList/' + name, snapshot(sample))
-        from campus_story_index.resource_archive import prepare_archive
+        from index.resource_archive import prepare_archive
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); stage = root / 'release'; stage.mkdir()
             self.assertEqual(prepare_archive(root, stage, sample), [])

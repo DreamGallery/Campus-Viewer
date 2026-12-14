@@ -16,7 +16,7 @@ from .io import atomic_write
 from .local_releases import KEEP_ENV, prune_local_releases, retention_count
 from .resource_archive import prepare_archive, prune_archives
 from .audio_download import fetch_manifest
-from .voice_encoding import initialize_voice_encoding
+from .voice_bank import valid_bank_path
 from .official_profiles import sync_profiles
 
 SOURCES = {
@@ -106,7 +106,19 @@ def publish(root, cache, repos, manifest=None, inputs=None):
     stage.mkdir()
     try:
         shutil.copytree(cache / 'web', stage / 'web', copy_function=link_copy)
-        shutil.copytree(cache / 'audio/clips', stage / 'audio', copy_function=link_copy, ignore=shutil.ignore_patterns('*.wav', '.*.tmp'))
+        # Use only this snapshot's planned ACBs. Cached stale files stay private.
+        (stage / 'audio').mkdir()
+        for item in json.loads((cache / 'audio/download-plan.json').read_bytes())['resources']:
+            filename = item['name']
+            bank = cache / 'audio/banks' / filename
+            if (not valid_bank_path('banks/' + filename) or bank.is_symlink()
+                    or not bank.is_file() or bank.stat().st_size != item['size']):
+                raise ValueError('Invalid voice bank in publication')
+            target = stage / 'audio' / filename
+            link_copy(bank, target)
+            # NamedTemporaryFile defaults to 0600. The local Nginx worker runs without root.
+            if os.getenv('CAMPUS_PUBLISH_TARGET', 'local') == 'local':
+                target.chmod(0o644)
         if (cache / 'music/library.json').is_file():
             shutil.copytree(cache / 'music', stage / 'music', copy_function=link_copy)
         shutil.copytree(repos / 'story/CSV', stage / 'story/CSV')
@@ -153,11 +165,9 @@ def update(root):
             phase('检查更新器配置')
             try:
                 keep_releases = retention_count()
-                voice_encoding = initialize_voice_encoding(root)
             except ValueError as exc:
                 print(f'Updater: {exc}', flush=True)
                 raise
-            print(f'Updater: 对话语音编码 {voice_encoding}', flush=True)
             phase('同步文本与 masterdata')
             for key, (url, branch) in SOURCES.items():
                 if key == 'master' and master_source() == 'api':
@@ -180,15 +190,14 @@ def update(root):
             atomic_write(cache / 'audio/OctoManifest.json', manifest)
             generated = cache / 'generated'
             def run(module, *args):
-                command([sys.executable, '-m', 'campus_story_index' + ('.' + module if module else ''), *args])
+                command([sys.executable, '-m', 'index' + ('.' + module if module else ''), *args])
             phase('构建剧情索引')
             run('', '--masterdata', masterdata, '--stories', repos / 'story', '--output', generated / 'story-index.json', '--strict')
             phase('下载语音资源')
             run('audio_download', '--adv', repos / 'adv/Resource', '--catalog', generated / 'story-index.json', '--config-repo', repos / 'toolkit', '--config-ref', 'HEAD', '--manifest', cache / 'audio/OctoManifest.json', '--output', cache / 'audio', '--workers', os.getenv('CAMPUS_DOWNLOAD_WORKERS', '4'))
-            phase('解包语音')
-            run('audio_extract', '--directory', cache / 'audio', '--decoder', os.getenv('CAMPUS_DECODER', '/usr/local/bin/vgmstream-cli'), '--workers', os.getenv('CAMPUS_EXTRACT_WORKERS', '2'),
-                '--format', voice_encoding['format'],
-                *(['--bitrate', str(voice_encoding['bitrate_kbps'])] if 'bitrate_kbps' in voice_encoding else []))
+            phase('校验原始语音包并定位 HCA 片段')
+            run('audio_extract', '--directory', cache / 'audio', '--decoder', os.getenv('CAMPUS_DECODER', '/usr/local/bin/vgmstream-cli'),
+                '--workers', os.getenv('CAMPUS_EXTRACT_WORKERS', '2'))
             phase('生成语音对应索引')
             run('voice_index', '--catalog', generated / 'story-index.json', '--stories', repos / 'story', '--adv', repos / 'adv/Resource', '--audio-root', cache / 'audio', '--output', generated / 'voice-index')
             phase('下载和解包网页图片')

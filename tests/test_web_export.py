@@ -4,9 +4,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from campus_story_index.web_assets import decode_header, image_requests, display_ratio
-from campus_story_index.web_export import build, canonical_directory_entries
-from campus_story_index.io import atomic_write
+from index.web_assets import decode_header, image_requests, display_ratio
+from index.web_export import build, canonical_directory_entries
+from index.io import atomic_write
 
 
 class WebExportTests(unittest.TestCase):
@@ -49,7 +49,7 @@ class WebExportTests(unittest.TestCase):
             def change(path,value):
                 atomic_write(path,value)
                 (root/'CharacterColor.yaml').write_text('[{}]')
-            with patch('campus_story_index.web_export.atomic_write',side_effect=change):
+            with patch('index.web_export.atomic_write',side_effect=change):
                 with self.assertRaisesRegex(ValueError,'Input changed'): build(*args)
             self.assertEqual(before,(root/'output/manifest.json').read_bytes())
 
@@ -462,7 +462,7 @@ class WebExportTests(unittest.TestCase):
 
 class ReleaseTimeTests(unittest.TestCase):
     def test_display_time_and_opening_bound(self):
-        from campus_story_index.web_export import release_time
+        from index.web_export import release_time
         conditions = {'open': [{'conditionType': 'ConditionType_TimeTerm',
             'conditionOperatorType': 'ConditionOperatorType_And',
             'beforeTime': '1700000000000', 'afterTime': '1800000000000'}]}
@@ -476,7 +476,7 @@ class ReleaseTimeTests(unittest.TestCase):
     def test_text_dates_use_pinned_revision(self):
         import os
         import subprocess
-        from campus_story_index.web_export import text_history
+        from index.web_export import text_history
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def git(*args, **kwargs):

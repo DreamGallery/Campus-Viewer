@@ -1,4 +1,4 @@
-import profiles from '../campus_story_index/official_profiles.json';
+import profiles from '../index/official_profiles.json';
 import type { Character } from './catalog';
 
 const initialProfiles: Record<string, NonNullable<Character['official_profile']>> = profiles;
