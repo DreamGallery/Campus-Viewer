@@ -141,6 +141,25 @@ class IndexerTest(unittest.TestCase):
         self.assertEqual(group['parent_id'], 'StoryEvent:event-introduction')
         self.assertFalse(any(d['code'] == 'unmapped_script_source' for d in catalog['diagnostics']))
 
+    def test_refine_adv_uses_type_as_stable_key(self):
+        rows = [{'type': 'RefineAdvType_' + phase, 'title': phase, 'assetId': 'adv_event_refine_' + asset}
+                for phase, asset in [('Opening', 'op-01'), ('Success', 'end-normal-01'),
+                                     ('Failure', 'end-failure-01')]]
+        for row in rows:
+            self.csv(row['assetId'])
+        self.table('RefineAdv', rows)
+        catalog = self.build()
+        entries = {e['source_type']: e for e in catalog['entries']}
+        for row in rows:
+            entry = entries[row['type']]
+            self.assertEqual(entry['script_id'], row['assetId'])
+            self.assertEqual(entry['category_id'], 'event.story')
+        self.assertEqual(catalog['diagnostics'], [])
+        rows[0]['title'] = 'Updated title'
+        self.table('RefineAdv', rows)
+        updated = next(e for e in self.build()['entries'] if e['source_type'] == rows[0]['type'])
+        self.assertEqual(updated['id'], entries[rows[0]['type']]['id'])
+
     def test_strict_failure_reports_unknown_type_without_replacing_output(self):
         from contextlib import redirect_stderr
         from io import StringIO

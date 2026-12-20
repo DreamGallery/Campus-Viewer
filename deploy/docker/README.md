@@ -2,7 +2,7 @@
 
 使用 Docker Hub 镜像下载、解包游戏资源并上传到 R2，供 Cloudflare 网页读取。需要 Docker 和 Compose v2。
 
-镜像：`dreamgallery/campus-r2-updater:cf29`，架构 `linux/amd64`。
+镜像：`dreamgallery/campus-r2-updater:cf30`，架构 `linux/amd64`。
 
 ## 配置与启动
 
@@ -42,3 +42,11 @@ docker compose logs -f --tail=100 updater
 默认从游戏 API 获取 masterdb，Toolkit 配置使用 `API` 分支。容器无需开放入站端口，需要访问 GitHub、游戏资源服务和 R2。
 
 R2、OAuth、语音分片读取与资源保留规则见[Cloudflare 部署说明](../../docs/cloudflare-deployment.md)。
+
+## 发布更新器镜像
+
+维护者在 GitHub Actions 的仓库 Secrets 中配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`。令牌需要有目标镜像仓库的写入权限。
+
+确认 `main` 上的发布提交后，为它创建下一个未使用的 `cfN` 标签并推送到 GitHub。[发布工作流](../../.github/workflows/publish-updater.yml) 会运行 Python 测试，构建并检查 `linux/amd64` 镜像，然后使用同名标签推送到 Docker Hub。普通分支推送不会触发发布。已有部署需要在 `.env` 中更新 `CAMPUS_UPDATER_IMAGE` 并重新拉取镜像。
+
+如果 Git 标签已推送但没有触发构建，可在 Actions 中选择 **Publish updater to Docker Hub → Run workflow**，选择 `main` 并填写已有标签。工作流会检出该标签对应的代码，检测到 Docker Hub 已有同名镜像时会停止发布。

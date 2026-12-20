@@ -38,6 +38,8 @@ python3 -m venv .venv
 
 游戏的 `StoryType_AprilFool` 也用于普通限时企划。只有剧情、分组或关联封面明确带有 `aprilfool` 标识时归入愚人节，其余归入限时企划；是否待补全资料取决于 masterdata 关联，而非活动是否已经开放。
 
+TOPS 的 `RefineAdv` 表以 `type` 区分开场、成功和失败剧情，三者均归入「剧情活动」（`event.story`）。
+
 主线活动的分组如果是唯一一个主线章节的剧情 ID 子集，会归入该章，标注 `parent_basis=story_id_subset`；原活动入口仍通过 memberships 保留，不根据名称猜章节。
 
 ## 统一数据结构

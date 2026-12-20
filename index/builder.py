@@ -21,6 +21,7 @@ COMPOSITE_KEYS = {
                               'produceGroupId', 'produceIds', 'unitCharacterIds'],
     'ProduceStepOpenLessonMotion': ['characterId', 'stepType', 'number'],
     'ProduceWeekMotion': ['characterId', 'number', 'produceIds'],
+    'RefineAdv': ['type'],
     'Tutorial': ['tutorialType', 'idolCardId', 'step', 'subStep'],
 }
 REQUIRED_TABLES = [
@@ -268,6 +269,8 @@ class CatalogBuilder:
             return PRODUCE_TYPES.get(row.get('type', '').removeprefix('ProduceStoryType_'), 'other.unclassified')
         if table == 'CharacterDearnessLevel':
             return 'character.dearness'
+        if table == 'RefineAdv':
+            return 'event.story'
         if table in ('ProduceLive', 'ProduceGroupLiveCommon'):
             return 'character.live'
         if table == 'Tutorial':
