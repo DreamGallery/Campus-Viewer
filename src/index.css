@@ -1181,53 +1181,108 @@ body {
 .story-group.has-art summary {
   display: block;
 }
-.card-lightbox {
-  padding: 16px;
-  width: min(1200px, 94vw);
-  max-width: 94vw;
-  max-height: 94dvh;
-  border: 1px solid rgb(255 255 255 / 65%);
-  border-radius: 12px;
-  background: rgb(250 248 242 / 76%);
-  -webkit-backdrop-filter: blur(22px) saturate(125%);
-  backdrop-filter: blur(22px) saturate(125%);
-  box-shadow: 0 24px 80px rgb(24 20 14 / 24%), inset 0 1px 0 rgb(255 255 255 / 65%);
-  color: #3b342b;
+html:has(.card-lightbox[open]) {
+  overflow: hidden;
+}
+body:has(.card-lightbox[open])::before {
+  animation-play-state: paused;
+}
+.card-lightbox[open] {
+  --lightbox-surface: rgb(255 255 255 / 94%);
+  --lightbox-gap: 14px;
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: max(var(--lightbox-gap), env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(var(--lightbox-gap), env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: var(--lightbox-gap);
+  overscroll-behavior: contain;
+  overflow: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
 }
 .card-lightbox::backdrop {
-  background: rgb(23 20 15 / 38%);
+  background: rgb(250 247 239 / 56%);
+  -webkit-backdrop-filter: blur(16px) saturate(.86);
+  backdrop-filter: blur(16px) saturate(.86);
 }
 .card-lightbox > img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 75dvh;
-  object-fit: contain;
+  min-height: 0;
+  max-height: 70dvh;
+  max-width: min(100%, 86vw);
+  height: min(70dvh, 86vw / var(--art-ratio));
+  aspect-ratio: var(--art-ratio);
+  object-fit: fill;
+  border-radius: 8px;
+  box-shadow: 0 14px 62px rgb(32 24 12 / 22%);
 }
-.lightbox-toolbar {
+.lightbox-toolbar, .lightbox-stages {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
+  flex: none;
+  max-width: min(100%, 800px);
+}
+.lightbox-toolbar, .lightbox-stages button {
+  border-radius: 26px;
+  background: var(--lightbox-surface);
+  box-shadow: 0 2px 12px rgb(32 24 12 / 9%);
+}
+.lightbox-toolbar {
+  gap: clamp(12px, 3vw, 30px);
+  padding: 5px 5px 5px 18px;
+  font: 500 14px/1.4 var(--font-ja);
+  overflow-wrap: anywhere;
 }
 .lightbox-toolbar button {
   flex-shrink: 0;
-  padding: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  color: var(--gold-ink);
 }
 .lightbox-stages {
-  display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: 12px;
+  gap: 10px;
 }
 .lightbox-stages button {
-  padding: 8px 20px;
-  border: 1px solid #b39a70;
+  min-height: 38px;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 500;
 }
 .lightbox-stages button[aria-pressed="true"] {
-  background: #a77b38;
+  background: var(--gold-ink);
   color: white;
+}
+@media (pointer: coarse) {
+  .lightbox-toolbar button { width: 44px; height: 44px; }
+  .lightbox-stages button { min-height: 44px; }
+}
+@media (max-height: 540px) {
+  .card-lightbox[open] { --lightbox-gap: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-lightbox[open]::backdrop { animation: lightbox-fade .2s ease-out; }
+  .card-lightbox[open] > * { animation: lightbox-enter .22s ease-out; }
+}
+@keyframes lightbox-fade {
+  from { opacity: 0; }
+}
+@keyframes lightbox-enter {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
 }
 @media (max-width: 600px) {
   .brand-mark {
@@ -1238,13 +1293,9 @@ body {
   .header nav a {
     white-space: nowrap;
   }
-  .card-lightbox {
-    padding: 10px;
-  }
 }
 
 .card-preview img { height: auto; object-fit: fill; }
-.card-lightbox > img { margin-inline: auto; object-fit: fill; }
 
 .brand-mark { mask: none; -webkit-mask: none; filter: none; background: none; }
 

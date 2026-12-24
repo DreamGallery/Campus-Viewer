@@ -31,8 +31,10 @@ export default function CardPreview({
           return (
             <PreviewContainer
               key={image.url}
+              type={zoomable ? "button" : undefined}
               className={`card-preview${zoomable ? "" : " card-preview-static"}`}
               style={{ "--card-preview-ratio": aspectRatio || 16 / 9 } as CSSProperties}
+              aria-haspopup={zoomable ? "dialog" : undefined}
               aria-label={zoomable ? `放大 ${title} ${image.label}` : undefined}
               onClick={zoomable ? () => {
                 setSelected(index);
@@ -61,15 +63,18 @@ export default function CardPreview({
         <div className="lightbox-toolbar">
           <span>{title}</span>
           <button
+            type="button"
             autoFocus
             aria-label="关闭卡面预览"
             onClick={() => dialog.current?.close()}
           >
-            <X />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
         {selectedImage && <img
-          style={{aspectRatio: selectedAspectRatio || undefined, width: selectedAspectRatio ? `min(100%, ${75 * selectedAspectRatio}dvh)` : undefined, objectFit: imageAspectRatio ? "fill" : undefined}} src={selectedImage.url}
+          key={selectedImage.url}
+          style={{ "--art-ratio": selectedAspectRatio || undefined } as CSSProperties}
+          src={selectedImage.url}
           alt={`${title} ${selectedImage.label}`}
           decoding="async"
         />}
@@ -77,6 +82,7 @@ export default function CardPreview({
           <div className="lightbox-stages">
             {images.map((image, index) => (
               <button
+                type="button"
                 key={image.url}
                 aria-pressed={selected === index}
                 onClick={() => setSelected(index)}

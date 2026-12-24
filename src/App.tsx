@@ -52,6 +52,7 @@ import ProfileSlides from "./ProfileSlides";
 import CharacterCarousel from "./CharacterCarousel";
 import ProfileVoice from "./ProfileVoice";
 import CardPreview from "./CardPreview";
+import { onPageIdle } from "./page-loading";
 import TextUpdates from "./TextUpdates";
 import { ChapterWorkbench, WorkbenchPage } from "./workbench/Workbench";
 
@@ -371,8 +372,31 @@ function StoryDirectory({ list, root }: { list: string; root: string }) {
     setter(selected.includes(value) ? selected.filter(x => x !== value) : [...selected, value]);
     setPage(1);
   };
-  const filterCharacters = (catalog.filter_characters || catalog.characters)
-    .filter(c => entries?.some(e => e.character_ids.includes(c.id)));
+  const showCharacterFilters = list === "character" || root === "support_card";
+  const filterCharacters = useMemo(() => {
+    if (!showCharacterFilters || !entries) return [];
+    const ids = new Set(entries.flatMap(e => e.character_ids));
+    const characters: NonNullable<Catalog["filter_characters"]> = catalog.filter_characters ?? catalog.characters;
+    return characters.filter(c => ids.has(c.id)).map(c => {
+      const profile = catalog.characters.find(p => p.id === c.id);
+      const avatar = c.stamp_unselected || profile?.avatar;
+      return { id: c.id, name: c.name, color: profile?.color, avatar, selectedAvatar: c.stamp_selected || avatar };
+    });
+  }, [showCharacterFilters, entries, catalog]);
+  useEffect(() => {
+    const urls = new Set<string>();
+    for (const { avatar, selectedAvatar } of filterCharacters) {
+      if (selectedAvatar && selectedAvatar !== avatar) urls.add(selectedAvatar);
+    }
+    if (!urls.size) return;
+    return onPageIdle(() => {
+      for (const url of urls) {
+        const image = new Image();
+        image.fetchPriority = "low";
+        image.src = url;
+      }
+    });
+  }, [filterCharacters]);
   const resetFilters = () => {
     setSearch(""); setTab("all"); setSelectedCharacters([]); setRarities([]); setAttributes([]); setPage(1);
   };
@@ -520,15 +544,13 @@ function StoryDirectory({ list, root }: { list: string; root: string }) {
           </Select></label>
           <button className="reset-filters" onClick={resetFilters}>清除筛选</button>
         </div>
-        {(list === "character" || root === "support_card") && <fieldset className="character-filters">
+        {showCharacterFilters && <fieldset className="character-filters">
           <legend>角色 <small>可多选</small></legend>
           <div className="character-options">{filterCharacters.map(c => {
-            const profile = catalog.characters.find(p => p.id === c.id);
-            const stamps = catalog.filter_characters?.find(p => p.id === c.id);
             const checked = selectedCharacters.includes(c.id);
-            const stamp = (checked ? stamps?.stamp_selected : stamps?.stamp_unselected) || stamps?.stamp_unselected || profile?.avatar;
-            return <label key={c.id} className="character-option" style={{ "--idol": profile?.color || "#aa8955" } as CSSProperties}>
-              <input type="checkbox" checked={selectedCharacters.includes(c.id)} onChange={() => toggle(c.id, selectedCharacters, setSelectedCharacters)} />
+            const stamp = checked ? c.selectedAvatar : c.avatar;
+            return <label key={c.id} className="character-option" style={{ "--idol": c.color || "#aa8955" } as CSSProperties}>
+              <input type="checkbox" checked={checked} onChange={() => toggle(c.id, selectedCharacters, setSelectedCharacters)} />
               <span className="filter-avatar" aria-hidden="true">{stamp ? <img src={stamp} alt="" loading="lazy" /> : <span>{c.name.slice(0, 1)}</span>}</span>
               <span lang="ja">{c.name}</span>
             </label>;
@@ -675,7 +697,6 @@ function ChapterPage() {
     );
   const entry =
     data.entries.find((e) => e.id === params.get("entry")) || data.entries[0];
-  const previewImages = entry.group_images?.length ? entry.group_images : data.group_images?.length ? data.group_images : entry.group_image ? [{ url: entry.group_image, label: '剧情封面' }] : [];
   const root = entry.category_id.split(".")[0];
   const category = catalog.categories.find((c) => c.id === entry.category_id);
   const back =
@@ -695,7 +716,6 @@ function ChapterPage() {
         <p className="chapter-group-title">{entry.group_title}</p>
         <h1>{data.metadata_pending ? "名称待补全" : entry.title}</h1>
         {data.metadata_pending && <p className="pending-explanation">文本已收录，剧情资料尚未关联。<Link to="/updates?view=pending">查看待补全资料</Link></p>}
-        {root !== "main" && root !== "event" && !!previewImages.length && <CardPreview images={previewImages} title={data.metadata_pending ? "文件名匹配预览" : entry.group_title || entry.title} />}
         <div className="chapter-status">
           <span>{statusLabel[data.text_status]}</span>
           <span>{data.line_count} 条文本</span>
