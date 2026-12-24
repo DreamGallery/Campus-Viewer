@@ -56,6 +56,16 @@ class RuntimeUpdateTests(RuntimeTestCase):
             self.assertEqual(status['state'], 'error'); self.assertNotIn('secret', status['error'])
             self.assertFalse((root / 'current').exists())
 
+    def test_invalid_status_does_not_break_scheduled_updates(self):
+        for raw in (b'{', b'[]', b'\xff'):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / 'status.json').write_bytes(raw)
+                with patch('index.runtime_update.sync_repo', side_effect=RuntimeError('network')) as sync:
+                    self.assertFalse(update(root))
+                    sync.assert_called_once()
+                self.assertEqual(json.loads((root / 'status.json').read_text())['state'], 'error')
+
     def test_lock_does_not_start_second_update(self):
         import fcntl
         with tempfile.TemporaryDirectory() as folder:

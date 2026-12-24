@@ -101,6 +101,8 @@ def image_requests(catalog):
 
 
 def is_event_banner(name):
+    if name == 'img_general_ui_refine_banner':
+        return True
     return bool(re.fullmatch(r"img_general.*event.*(?<!story)(?<!reward)(?<!rev)-banner(?:-\d+)?", name))
 
 

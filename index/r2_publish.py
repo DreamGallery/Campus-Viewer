@@ -98,7 +98,7 @@ class UploadProgress:
 
 
 def list_media(s3, bucket, prefix, namespace="media"):
-    """Inventory only our immutable, content-addressed media namespace."""
+    """List object sizes under one publication namespace, relative to the project prefix."""
     print(f'R2: 批量读取远端 {namespace} 清单', flush=True)
     result = {}
     pages = 0
@@ -241,21 +241,30 @@ def publish_release(root, release, s3=None):
     text_jobs = []
     file_map = {}
     previous_map = None
+    legacy_sizes = {}
     if previous:
         previous_map, _ = get_json(s3, bucket, prefix + '/releases/' + previous['release'] + '/file-map.json')
     def add_text(path, relative):
         sha = digest(path)
-        if relative.startswith(('story/', 'adv/')) and previous:
-            old_key = (previous_map or {}).get('files', {}).get(relative) if previous_map else 'releases/' + previous['release'] + '/' + relative
-            hashed = re.fullmatch(r'text/([a-f0-9]{64})/[^/]+', old_key or '')
-            old = root / 'releases' / previous['release'] / relative
-            # Immutable text keys already record the previous checksum. Legacy
-            # releases still need their local baseline checked before reuse.
-            old_sha = hashed[1] if hashed else digest(old) if old_key and old.is_file() else None
-            if old_sha == sha:
-                file_map[relative] = old_key
-                return
         key = 'text/' + sha + '/' + path.name
+        if relative.startswith(('story/', 'adv/')) and previous:
+            # A file map can outlive its objects after remote cleanup.
+            size = path.stat().st_size
+            if remote_media.get(key) == size:
+                file_map[relative] = key
+                return
+            old_key = (previous_map['files'].get(relative) if previous_map is not None
+                       else 'releases/' + previous['release'] + '/' + relative)
+            legacy = re.fullmatch(r'(releases/[A-Za-z0-9_-]+)/(.+)', old_key or '')
+            if legacy and legacy[2] == relative:
+                # List once per shared legacy release, never one HEAD per CSV/TXT.
+                namespace = legacy[1]
+                if namespace not in legacy_sizes:
+                    legacy_sizes[namespace] = list_media(s3, bucket, prefix, namespace)
+                old = root / 'releases' / previous['release'] / relative
+                if legacy_sizes[namespace].get(old_key) == size and old.is_file() and digest(old) == sha:
+                    file_map[relative] = old_key
+                    return
         file_map[relative] = key
         text_jobs.append((path, key))
     for source in files:

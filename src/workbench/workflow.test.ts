@@ -236,6 +236,14 @@ test('text updates group recognized pending chapters without merging unrelated s
  assert.equal(groupUpdates([row('a',{pending:false,group_id:'one',group_title:'同名'}),row('b',{pending:false,group_id:'two',group_title:'同名'})]).length,2);
 });
 
+test('TOPS updates keep the event chapter order and separate script variants',()=>{
+ const rows=['introduction-01','op-01','lesson-choice-a','lesson-choice-b','setup-a','end-normal-01','end-failure-01']
+   .map((suffix,order)=>updateRow('adv_event_refine_'+suffix,{order,pending:false,group_id:'HelpCategory:help-refine',group_title:'TOPS'}));
+ const groups=groupUpdates([...rows].reverse());
+ assert.equal(groups.length,1);
+ assert.deepEqual(groups[0].items,rows);
+});
+
 test('pending character chapters fold by known filename family, preserving character, mode and story type',()=>{
  const families=[
   ['adv_dear_fktn',['adv_dear_fktn_025','adv_dear_fktn_037-01']],

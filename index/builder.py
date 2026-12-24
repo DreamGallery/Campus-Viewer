@@ -400,6 +400,7 @@ class CatalogBuilder:
             self.membership(self.entries[eid], gid, sid, field, position, category)
 
     def link_relations(self):
+        self.link_refine_stories()
         for table, category in [('IdolCard', 'character.idol_card'), ('SupportCard', 'support_card.story')]:
             for row in self.rows(table):
                 self.link_list(table, row, 'produceStoryIds', 'ProduceStory', table + ':' + row['id'], category)
@@ -455,6 +456,49 @@ class CatalogBuilder:
             for cid in set(entry['character_ids']):
                 if 'character:' + cid not in entry['group_ids']:
                     self.membership(entry, 'character:' + cid, entry['source_record_id'], 'character_context')
+
+    def link_refine_stories(self):
+        """TOPS uses RefineAdv for the opening and outcomes, but not the intermediate scripts."""
+        if 'RefineAdv' not in self.table_ids or not (self.master.root / 'HelpCategory.yaml').is_file():
+            return
+        help_row = next((r for r in self.rows('HelpCategory') if r['id'] == 'help-refine'), None)
+        if not help_row or not help_row.get('name'):
+            return
+        gid = self.new_group('HelpCategory', help_row, 'event')
+        group = self.groups[gid]
+        group['image_asset_id'] = 'img_general_ui_refine_banner'
+        if (self.master.root / 'FeatureLock.yaml').is_file():
+            feature = next((r for r in self.master.table('FeatureLock')
+                            if r.get('tutorialType') == 'TutorialType_Refine'), None)
+            if feature:
+                group['conditions'] = conditions(feature)
+
+        # The help sequence is introduction, opening, lesson, setup, exam result.
+        phase_order = {'RefineAdvType_Opening': 1, 'RefineAdvType_Success': 10,
+                       'RefineAdvType_Failure': 11}
+        for row in self.rows('RefineAdv'):
+            sid = self.register('RefineAdv', row)
+            entry = self.entries.get(sid + '/assetId')
+            if entry:
+                entry['order'] = phase_order.get(row.get('type'), 12)
+                self.membership(entry, gid, sid, 'type', entry['order'])
+
+        # Only supplement known CSV-only scripts. Explicit story links always win.
+        variants = {'introduction-01': (0, 'TOPSとは')}
+        for i, suffix in enumerate('abcd'):
+            variants['lesson-choice-' + suffix] = (2 + i, 'レッスン選択 ' + suffix.upper())
+            variants['setup-' + suffix] = (6 + i, 'セットアップ ' + suffix.upper())
+        for suffix, (position, title) in variants.items():
+            asset = 'adv_event_refine_' + suffix
+            entry = self.entries.get('script:' + asset)
+            if not entry or not self.scripts[asset]['csv_path']:
+                continue
+            entry.update(category_id='event.story', order=position, title=title, title_language='ja',
+                         title_source='generated', classification_basis='filename_hint',
+                         source_record_id=gid, source_field='id')
+            self.scripts[asset]['metadata_status'] = 'referenced'
+            self.scripts[asset]['source_record_ids'].append(gid)
+            self.membership(entry, gid, gid, 'id', position)
 
     def link_event_branches(self):
         """Follow explicit event choices; never infer continuations from filenames."""

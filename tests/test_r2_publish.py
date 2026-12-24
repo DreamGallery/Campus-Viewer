@@ -207,6 +207,35 @@ class R2Tests(unittest.TestCase):
             self.assertEqual(mapping['story/CSV/a.csv'],'releases/old/story/CSV/a.csv')
             self.assertFalse(any(k.endswith('/a.csv') or k.endswith('/a.txt') for k in s3.uploads))
 
+    def test_missing_text_is_restored_after_remote_cleanup(self):
+        env = {'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
+               'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test'}
+        for kind in ('hashed', 'legacy', 'no_map'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env):
+                root = Path(folder)
+                s3 = S3()
+                self.stage(root, 'old')
+                self.stage(root, 'new')
+                (root / 'current').symlink_to(root / 'releases/old')
+                if kind == 'hashed':
+                    publish_release(root, 'old', s3)
+                    mapping = json.loads(s3.objects['test/releases/old/file-map.json'])['files']
+                    del s3.objects['test/' + mapping['adv/a.txt']]
+                else:
+                    s3.objects['test/current.json'] = b'{"release":"old"}'
+                    if kind == 'legacy':
+                        s3.objects['test/releases/old/file-map.json'] = json.dumps({'files': {
+                            'adv/a.txt': 'releases/original/adv/a.txt',
+                            'story/CSV/a.csv': 'releases/original/story/CSV/a.csv'}}).encode()
+                        s3.objects['test/releases/original/story/CSV/a.csv'] = b'csv'
+                publish_release(root, 'new', s3)
+                mapping = json.loads(s3.objects['test/releases/new/file-map.json'])['files']
+                self.assertTrue(mapping['adv/a.txt'].startswith('text/'))
+                self.assertEqual(s3.objects['test/' + mapping['adv/a.txt']], b'txt')
+                self.assertTrue(all('test/' + key in s3.objects for key in mapping.values()))
+                if kind == 'legacy':
+                    self.assertEqual(mapping['story/CSV/a.csv'], 'releases/original/story/CSV/a.csv')
+
     def test_hashed_text_is_read_once_without_reading_previous_release(self):
         env = {'CAMPUS_R2_ENDPOINT':'https://test', 'CAMPUS_R2_BUCKET':'b', 'CAMPUS_R2_PREFIX':'test',
                'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test'}

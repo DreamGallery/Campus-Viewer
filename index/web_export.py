@@ -151,6 +151,9 @@ def build(catalog_path, masterdata, assets_path, voice_path, output, stories=Non
                 card = data
             if released is None:
                 released = release_time(data, catalog.get('condition_sets', {}))
+            if released is None and current.get('conditions', {}).get('visible_if'):
+                released = release_time({'viewConditionSetId': current['conditions']['visible_if']},
+                                        catalog.get('condition_sets', {}))
             current = groups.get(current.get('parent_id'))
         return {'release_at': released,
                 'support_rarity': card.get('rarity', '').removeprefix('SupportCardRarity_').upper() or None,
@@ -267,6 +270,7 @@ def build(catalog_path, masterdata, assets_path, voice_path, output, stories=Non
             'title': row['title'] if not pending else '名称待补全',
             'group_title': row['group_title'] if not pending else None,
             'group_id': row['group_id'] if not pending else None,
+            'order': row['order'] if not pending else None,
             'category_id': (hints['category_id'] or row['category_id']) if pending else row['category_id'],
             'character_ids': hints['character_ids'] if pending else row['character_ids'],
             'pending': pending, 'inference_basis': 'filename' if pending else None,

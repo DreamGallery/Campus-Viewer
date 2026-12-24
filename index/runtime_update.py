@@ -152,7 +152,12 @@ def update(root):
             return False
         cache, repos = root / 'cache', root / 'repos'
         cache.mkdir(exist_ok=True); repos.mkdir(exist_ok=True)
-        previous = json.loads((root / 'status.json').read_text()) if (root / 'status.json').exists() else {}
+        try:
+            previous = json.loads((root / 'status.json').read_text())
+        except (FileNotFoundError, ValueError):
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
         status = {'state': 'updating' if (root / 'current').exists() else 'initializing',
                   'started_at': int(time.time()), 'last_success': previous.get('last_success'),
                   'release': previous.get('release')}

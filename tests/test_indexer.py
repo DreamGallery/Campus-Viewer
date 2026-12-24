@@ -160,6 +160,42 @@ class IndexerTest(unittest.TestCase):
         updated = next(e for e in self.build()['entries'] if e['source_type'] == rows[0]['type'])
         self.assertEqual(updated['id'], entries[rows[0]['type']]['id'])
 
+    def test_refine_uses_help_title_and_only_known_supplementary_scripts(self):
+        from index.web_assets import image_requests, display_ratio
+        from jsonschema import Draft202012Validator
+        self.table('HelpCategory', [{'id': 'help-refine', 'name': 'TOPS～初星プロデューサー等級試験～'}])
+        self.table('FeatureLock', [{'tutorialType': 'TutorialType_Refine', 'viewConditionSetId': 'tops-open'}])
+        self.table('ConditionSet', [{'id': 'tops-open', 'conditionType': 'ConditionType_TimeTerm',
+                                     'beforeTime': 1797300000000}])
+        phases = [('Failure', 'end-failure-01'), ('Success', 'end-normal-01'), ('Opening', 'op-01')]
+        prefix = 'adv_event_refine_'
+        self.table('RefineAdv', [{'type': 'RefineAdvType_' + phase, 'title': phase, 'assetId': prefix + name}
+                                 for phase, name in phases])
+        names = ['introduction-01', 'op-01', *('lesson-choice-' + x for x in 'abcd'),
+                 *('setup-' + x for x in 'abcd'), 'end-normal-01', 'end-failure-01']
+        for name in names + ['setup-e', 'introduction-02']:
+            self.csv(prefix + name)
+        catalog = self.build()
+        schema = json.loads((Path(__file__).resolve().parents[1] / 'docs/story-index.schema.json').read_text())
+        Draft202012Validator(schema).validate(catalog)
+        group = next(g for g in catalog['groups'] if g['id'] == 'HelpCategory:help-refine')
+        self.assertEqual(group['title'], 'TOPS～初星プロデューサー等級試験～')
+        self.assertEqual(group['conditions']['visible_if'], 'tops-open')
+        self.assertIn(group['image_asset_id'], image_requests(catalog))
+        self.assertEqual(display_ratio(group['image_asset_id']), 3)
+        rows = [e for e in catalog['entries'] if group['id'] in e['group_ids']]
+        self.assertEqual([e['script_id'] for e in rows], [prefix + n for n in names])
+        self.assertTrue(all(e['category_id'] == 'event.story' for e in rows))
+        self.assertEqual([e['title'] for e in rows if e['title_source'] == 'source'],
+                         ['Opening', 'Success', 'Failure'])
+        self.assertEqual([rows[i]['title'] for i in [0, 2, 9]], ['TOPSとは', 'レッスン選択 A', 'セットアップ D'])
+        self.assertEqual({s['id'] for s in catalog['scripts'] if s['metadata_status'] == 'unlinked_masterdata'},
+                         {prefix + 'setup-e', prefix + 'introduction-02'})
+        self.table('Story', [self.story('story-1', 'adv_sample'), self.story('explicit', prefix + 'setup-a')])
+        explicit = next(e for e in self.build()['entries'] if e['script_id'] == prefix + 'setup-a')
+        self.assertEqual(explicit['category_id'], 'main.story')
+        self.assertNotIn(group['id'], explicit['group_ids'])
+
     def test_strict_failure_reports_unknown_type_without_replacing_output(self):
         from contextlib import redirect_stderr
         from io import StringIO

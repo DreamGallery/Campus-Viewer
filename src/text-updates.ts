@@ -1,7 +1,7 @@
 import type { Entry } from './catalog';
 export interface TextUpdate {
   script_id: string; entry_id: string; title: string; group_title: string | null;
-  group_id?: string | null; category_id: string; character_ids: string[]; pending: boolean;
+  group_id?: string | null; order?: number | null; category_id: string; character_ids: string[]; pending: boolean;
   images: NonNullable<Entry['group_images']>; csv_path: string; line_count: number;
   updated_at: number | null; change_kind: 'added' | 'modified' | null; commit: string | null;
 }
@@ -31,6 +31,10 @@ export function groupUpdates(rows: TextUpdate[]) {
   return [...groups.values()].map(group => ({
     ...group,
     character_ids: [...new Set(group.items.flatMap(item => item.character_ids))],
-    items: group.items.sort((a,b) => a.script_id.localeCompare(b.script_id, 'ja', { numeric: true })),
+    items: group.items.sort((a,b) => {
+      if (a.category_id.startsWith('event.') && a.order != null && b.order != null && a.order !== b.order)
+        return a.order - b.order;
+      return a.script_id.localeCompare(b.script_id, 'ja', { numeric: true });
+    }),
   }));
 }
