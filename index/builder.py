@@ -23,6 +23,7 @@ COMPOSITE_KEYS = {
     'ProduceWeekMotion': ['characterId', 'number', 'produceIds'],
     'RefineAdv': ['type'],
     'Tutorial': ['tutorialType', 'idolCardId', 'step', 'subStep'],
+    'TutorialProduce': ['tutorialType', 'idolCardId'],
 }
 REQUIRED_TABLES = [
     'Story', 'ProduceStory', 'Character', 'CharacterAdv', 'CharacterDearnessLevel',
@@ -399,13 +400,37 @@ class CatalogBuilder:
                 continue
             self.membership(self.entries[eid], gid, sid, field, position, category)
 
+    def link_unit_event(self, event, story_groups):
+        """Keep the Side memberships, but give the event one ordered list of stories."""
+        gid = 'StoryEvent:' + event['id']
+        seen = set()
+        for group_id in event['unitStoryGroupIds']:
+            group = story_groups.get(group_id)
+            if not group or (group.get('storyEventId') and group['storyEventId'] != event['id']):
+                continue
+            side = 'StoryGroup:' + group_id
+            self.groups[side]['parent_id'] = gid
+            for story_id in group.get('storyIds', []):
+                entry = self.entries.get('Story:' + story_id + '/advAssetId')
+                # Shared prologues occur in every Side. The original groups still
+                # record each occurrence and any dangling story references.
+                if not entry or story_id in seen:
+                    continue
+                self.membership(entry, gid, side, 'storyIds', len(seen))
+                seen.add(story_id)
+                entry['order'] = len(seen)
+
     def link_relations(self):
         self.link_refine_stories()
+        self.link_start_tutorial()
         for table, category in [('IdolCard', 'character.idol_card'), ('SupportCard', 'support_card.story')]:
             for row in self.rows(table):
                 self.link_list(table, row, 'produceStoryIds', 'ProduceStory', table + ':' + row['id'], category)
         story_groups = {r['id']: r for r in self.rows('StoryGroup')}
         for row in self.rows('StoryEvent'):
+            if row.get('storyEventType') == 'StoryEventType_UnitStory' and row.get('unitStoryGroupIds'):
+                self.link_unit_event(row, story_groups)
+                continue
             group = story_groups.get(row.get('storyGroupId'))
             if group:
                 self.link_list('StoryGroup', group, 'storyIds', 'Story', 'StoryEvent:' + row['id'])
@@ -456,6 +481,85 @@ class CatalogBuilder:
             for cid in set(entry['character_ids']):
                 if 'character:' + cid not in entry['group_ids']:
                     self.membership(entry, 'character:' + cid, entry['source_record_id'], 'character_context')
+        self.link_supplementary_stories()
+
+    def supplement(self, asset, category, gid, title, position, *, source=None, field='id', chars=()):
+        """Only enrich CSV/AssetDownload fallbacks, never supersede a formal story."""
+        entry = self.entries.get('script:' + asset)
+        if not entry or self.scripts[asset]['text_status'] != 'present':
+            return
+        sid = source or self.groups[gid]['source_record_id']
+        entry.update(category_id=category, order=position, title=title, title_language='ja',
+                     title_source='generated', classification_basis='filename_hint',
+                     source_record_id=sid, source_field=field, character_ids=list(chars))
+        self.scripts[asset]['metadata_status'] = 'referenced'
+        self.scripts[asset]['source_record_ids'].append(sid)
+        self.membership(entry, gid, sid, field, position)
+
+    def link_supplementary_stories(self):
+        # This common prompt precedes the individual N.I.A. business events.
+        nia = 'ProduceGroup:produce_group-002'
+        if self.groups.get(nia, {}).get('metadata', {}).get('source_type') == 'ProduceType_NextIdolAudition':
+            self.supplement('adv_pevent_002_cmmn_sales_001', 'other.training_shared', nia, '営業先の選択', 0)
+
+        if not (self.master.root / 'HelpCategory.yaml').is_file():
+            return
+        for row in self.rows('HelpCategory'):
+            if not row.get('name'):
+                continue
+            if row['id'] == 'help-highscore':
+                gid = self.new_group('HelpCategory', row, 'event')
+                if (self.master.root / 'ProduceHighScore.yaml').is_file():
+                    cover = next((r.get('bannerAssetId') for r in self.master.table('ProduceHighScore')
+                                  if r.get('name') == row['name'] and
+                                  r.get('produceHighScoreEventType') == 'ProduceHighScoreEventType_Normal'), None)
+                    self.groups[gid]['image_asset_id'] = cover
+                self.supplement('adv_event_highscore_introduction-01', 'event.high_score', gid, '開催のお知らせ', 1)
+                self.supplement('adv_event_highscore_introduction-02', 'event.high_score', gid, '特別プログラムの開始', 2)
+            elif row['id'] == 'help-tower':
+                gid = self.new_group('HelpCategory', row, 'story_group')
+                self.supplement('adv_tower-001', 'other.tower', gid, '初星依頼制度の紹介', 1)
+
+    def link_start_tutorial(self):
+        if 'Tutorial' not in self.table_ids:
+            return
+        prefix = 'adv_tutorial_first_'
+        rows = [r for r in self.rows('Tutorial') if r['tutorialType'] == 'TutorialType_GameStart'
+                and (r.get('advAssetId') or '').startswith(prefix)]
+        intro = next((r for r in rows if r['advAssetId'] == prefix + 'cmmn-00'), None)
+        if not intro:
+            return
+        gid = self.new_group('Tutorial', intro, 'story_group')
+        self.groups[gid]['title'] = 'はじめてのプロデュース'
+        starters = {}
+        if (self.master.root / 'TutorialProduce.yaml').is_file():
+            for row in self.rows('TutorialProduce'):
+                card = self.groups.get('IdolCard:' + row['idolCardId'])
+                if row['tutorialType'] == 'TutorialType_GameStart' and card and len(card['character_ids']) == 1:
+                    starters[card['character_ids'][0]] = row
+        # Reserve a slot for each starter in the same tutorial step.
+        stride = len(starters) + 1
+        common_titles = ['プロローグ', 'プロデューサー科へようこそ', 'レッスンの基本',
+                         'レッスン成功のコツ', '試験に向けて', 'プロデュースを終えて']
+        titles = {f'{prefix}cmmn-{i:02}': title for i, title in enumerate(common_titles)}
+        for row in rows:
+            sid = self.register('Tutorial', row)
+            entry = self.entries[sid + '/advAssetId']
+            if entry['title_source'] == 'asset_id' and entry['script_id'] in titles:
+                entry.update(title=titles[entry['script_id']], title_language='ja', title_source='generated')
+            entry['order'] = row['step'] * stride
+            self.membership(entry, gid, sid, 'tutorialType', entry['order'])
+
+        # Place the missing scenes around the exam and live in GameStart step order.
+        self.supplement(prefix + 'cmmn-07', 'other.tutorial', gid, '最終試験前日', 11 * stride, field='tutorialType')
+        self.supplement(prefix + 'cmmn-06', 'other.tutorial', gid, '合格発表とライブの準備', 14 * stride, field='tutorialType')
+        for i, cid in enumerate(sorted(starters, key=lambda c: self.characters[c]['order']), 1):
+            name = self.characters[cid]['name']
+            sid = self.register('TutorialProduce', starters[cid])
+            for suffix, step, title in [('03', 3, '定期公演『初』の説明'), ('01', 12, '最終試験前'),
+                                        ('02', 13, '最終試験後')]:
+                self.supplement(f'{prefix}{cid}-{suffix}', 'other.tutorial', gid, f'{name}　{title}', step * stride + i,
+                                source=sid, field='idolCardId', chars=[cid])
 
     def link_refine_stories(self):
         """TOPS uses RefineAdv for the opening and outcomes, but not the intermediate scripts."""
@@ -489,16 +593,7 @@ class CatalogBuilder:
             variants['lesson-choice-' + suffix] = (2 + i, 'レッスン選択 ' + suffix.upper())
             variants['setup-' + suffix] = (6 + i, 'セットアップ ' + suffix.upper())
         for suffix, (position, title) in variants.items():
-            asset = 'adv_event_refine_' + suffix
-            entry = self.entries.get('script:' + asset)
-            if not entry or not self.scripts[asset]['csv_path']:
-                continue
-            entry.update(category_id='event.story', order=position, title=title, title_language='ja',
-                         title_source='generated', classification_basis='filename_hint',
-                         source_record_id=gid, source_field='id')
-            self.scripts[asset]['metadata_status'] = 'referenced'
-            self.scripts[asset]['source_record_ids'].append(gid)
-            self.membership(entry, gid, gid, 'id', position)
+            self.supplement('adv_event_refine_' + suffix, 'event.story', gid, title, position)
 
     def link_event_branches(self):
         """Follow explicit event choices; never infer continuations from filenames."""

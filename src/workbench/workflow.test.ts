@@ -244,6 +244,22 @@ test('TOPS updates keep the event chapter order and separate script variants',()
  assert.deepEqual(groups[0].items,rows);
 });
 
+test('one UNIT or tutorial group can span multiple characters in chapter order',()=>{
+ for(const category_id of ['event.story','other.tutorial']){
+  const row=(id:string,order:number,character_ids:string[])=>updateRow(id,{
+   category_id,order,character_ids,pending:false,group_id:'shared',group_title:'共通',
+  });
+  const rows=[row('intro',1,['atbm','amao']),row('04',2,['atbm']),row('01',3,['amao'])];
+  const groups=groupUpdates([rows[2],rows[0],rows[1],rows[0]]);
+  assert.equal(groups.length,1);
+  assert.deepEqual(groups[0].items,rows);
+ }
+ const separate=['atbm','amao'].map(id=>updateRow(id,{
+  category_id:'character.dearness',character_ids:[id],pending:false,group_id:'step4',
+ }));
+ assert.equal(groupUpdates(separate).length,2);
+});
+
 test('pending character chapters fold by known filename family, preserving character, mode and story type',()=>{
  const families=[
   ['adv_dear_fktn',['adv_dear_fktn_025','adv_dear_fktn_037-01']],

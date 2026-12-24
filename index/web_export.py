@@ -16,12 +16,16 @@ from .web_assets import display_ratio, event_cover_candidates
 from .pending_text import filename_hints
 
 
+def shared_directory_entry(category):
+    return category.startswith(('event.', 'character.')) or category in ('other.training_shared', 'other.tutorial')
+
+
 def canonical_directory_entries(entries, groups):
-    """Deduplicate character/event entry points, retaining all chapter sources."""
+    """Deduplicate directory entry points, retaining all chapter sources."""
     group_scripts = defaultdict(set)
     candidates = defaultdict(list)
     for entry in entries:
-        if entry['category_id'].startswith(('event.', 'character.')) or entry['category_id'] == 'other.training_shared':
+        if shared_directory_entry(entry['category_id']):
             candidates[entry['script_id']].append(entry)
             for gid in entry['group_ids']:
                 if groups.get(gid, {}).get('kind') == 'story_group':
@@ -229,12 +233,16 @@ def build(catalog_path, masterdata, assets_path, voice_path, output, stories=Non
             'text_status': s['text_status'], 'line_count': s['text_row_count']})
         if e['category_id'] == 'other.training_shared' and e.get('context', {}).get('original_category_id') == 'character.training_school':
             item.update(group_id='shared-training-school', group_title='培养校园剧情', group_order=0)
+        # Keep the Side's cover and release conditions while browsing the whole UNIT event.
+        parent = groups.get(g.get('parent_id')) if g and g['kind'] == 'story_group' else None
+        if parent and records.get(parent.get('source_record_id'), {}).get('storyEventType') == 'StoryEventType_UnitStory':
+            item.update(group_id=parent['id'], group_title=parent['title'], group_order=parent['order'])
         item.update(entry_metadata(e, g))
         item['text_updated_at'] = updated.get(s.get('csv_path'))
         if item['card_character_ids']:
             item['character_ids'] = sorted(set(item['character_ids']) | set(item['card_character_ids']))
         category = e['category_id'].split('.')[0]
-        deduplicate = category in ('event', 'character') or e['category_id'] == 'other.training_shared'
+        deduplicate = shared_directory_entry(e['category_id'])
         if not deduplicate or preferred_events[e['script_id']] == e['id']:
             directory_item = {**item, 'source_entry_ids': event_sources[e['script_id']]} if deduplicate else item
             if category == 'character':

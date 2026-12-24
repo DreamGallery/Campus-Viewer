@@ -18,11 +18,15 @@ export function pendingStoryKey(id: string): string {
     || /^(adv_event_highscore_introduction)-\d+$/.exec(id);
   return match?.[1] || id;
 }
+function hasChapterOrder(row: TextUpdate) {
+  return row.category_id.startsWith('event.') || row.category_id === 'other.tutorial';
+}
 export function groupUpdates(rows: TextUpdate[]) {
   const groups = new Map<string, { id: string; title: string; items: TextUpdate[]; images: TextUpdate['images'] }>();
   for (const row of rows) {
     const family = row.pending ? pendingStoryKey(row.script_id) : row.group_id || row.group_title || row.script_id;
-    const key = JSON.stringify([row.pending, row.category_id, row.pending ? [] : [...row.character_ids].sort(), family]);
+    const shared = row.pending || (row.group_id && hasChapterOrder(row));
+    const key = JSON.stringify([row.pending, row.category_id, shared ? [] : [...row.character_ids].sort(), family]);
     let group = groups.get(key);
     if (!group) { group = { id: key, title: row.pending ? family : row.group_title || row.title, items: [], images: [] }; groups.set(key, group); }
     if (!group.items.some(item => item.script_id === row.script_id)) group.items.push(row);
@@ -32,7 +36,7 @@ export function groupUpdates(rows: TextUpdate[]) {
     ...group,
     character_ids: [...new Set(group.items.flatMap(item => item.character_ids))],
     items: group.items.sort((a,b) => {
-      if (a.category_id.startsWith('event.') && a.order != null && b.order != null && a.order !== b.order)
+      if (hasChapterOrder(a) && a.order != null && b.order != null && a.order !== b.order)
         return a.order - b.order;
       return a.script_id.localeCompare(b.script_id, 'ja', { numeric: true });
     }),

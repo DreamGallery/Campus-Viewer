@@ -43,6 +43,84 @@ class IndexerTest(unittest.TestCase):
     def build(self):
         return CatalogBuilder(self.master, self.stories).build()
 
+    def web_output(self, catalog):
+        from index.io import digest
+        from index.web_export import build
+        for table in ('CharacterDetail', 'CharacterColor'):
+            self.table(table, [])
+        source = self.root / 'catalog.json'
+        atomic_write(source, catalog)
+        assets, voices = self.root / 'assets.json', self.root / 'voices.json'
+        atomic_write(assets, {'images': []})
+        atomic_write(voices, {'sources': {'catalog_sha256': digest(source.read_bytes())}, 'scripts': []})
+        info = build(source, self.master, assets, voices, self.root / 'web')
+        return self.root / 'web/builds' / info['build_id']
+
+    def test_unit_event_flattens_sides_in_master_order_without_losing_sources(self):
+        self.table('Character', [{'id': c, 'firstName': c} for c in ('a', 'b')])
+        self.table('StoryEvent', [{'id': 'unit', 'title': '乖轟', 'storyEventType': 'StoryEventType_UnitStory',
+                                   'storyGroupId': '', 'unitStoryGroupIds': ['b', 'a']}])
+        self.table('StoryGroup', [
+            {'id': c, 'title': 'Side ' + c, 'storyType': 'StoryType_StoryEvent', 'storyEventId': 'unit',
+             'characterId': c, 'storyIds': ['shared', c], 'order': i} for i, c in enumerate(('a', 'b'))])
+        self.table('Story', [self.story(s, asset, type='StoryType_StoryEvent', title=s, order=1)
+                             for s, asset in [('shared', 'adv_sample'), ('a', 'adv_01'), ('b', 'adv_02')]])
+        self.csv('adv_01')
+        self.csv('adv_02')
+        catalog = self.build()
+        self.assertEqual([m['position'] for m in catalog['memberships'] if m['group_id'] == 'StoryEvent:unit'],
+                         [0, 1, 2])
+        self.assertTrue(all(g['parent_id'] == 'StoryEvent:unit' for g in catalog['groups']
+                            if g['kind'] == 'story_group'))
+        web = self.web_output(catalog)
+        rows = json.loads((web / 'lists/event.json').read_text())
+        self.assertEqual([r['title'] for r in rows], ['shared', 'b', 'a'])
+        self.assertEqual([r['character_ids'] for r in rows], [['a', 'b'], ['b'], ['a']])
+        updates = json.loads((web / 'updates.json').read_text())['items']
+        chapters = json.loads((web / 'chapters/adv_01.json').read_text())['entries']
+        self.assertEqual({(r['group_id'], r['group_title']) for r in rows + updates + chapters},
+                         {('StoryEvent:unit', '乖轟')})
+
+    def test_known_supplements_resolve_without_claiming_future_or_explicit_stories(self):
+        self.table('HelpCategory', [{'id': 'help-highscore', 'name': '強化月間'}, {'id': 'help-tower', 'name': '道'}])
+        self.table('ProduceHighScore', [{'name': '強化月間', 'produceHighScoreEventType': 'ProduceHighScoreEventType_Normal',
+                                         'bannerAssetId': 'img_general_event_test-banner'}])
+        self.table('ProduceGroup', [{'id': 'produce_group-002', 'name': 'NEXT IDOL AUDITION',
+                                     'type': 'ProduceType_NextIdolAudition'}])
+        self.table('Character', [{'id': 'test', 'firstName': '試験'}])
+        self.table('IdolCard', [{'id': 'starter', 'characterId': 'test'}])
+        self.table('TutorialProduce', [{'tutorialType': 'TutorialType_GameStart', 'idolCardId': 'starter'}])
+        prefix = 'adv_tutorial_first_'
+        self.table('Tutorial', [{'tutorialType': 'TutorialType_GameStart', 'step': 1, 'subStep': 1,
+                                 'idolCardId': '', 'advAssetId': prefix + 'cmmn-00', 'title': '公式'}])
+        self.table('AssetDownload', [{'id': prefix + 'test-01.txt'}])
+        high = 'adv_event_highscore_introduction-'
+        sales = 'adv_pevent_002_cmmn_sales_001'
+        future = {high + '03', 'adv_tower-002', prefix + 'test-04', prefix + 'unknown-01', 'adv_pevent_002_cmmn_sales_002'}
+        for asset in [high + '01', high + '02', 'adv_tower-001', sales, *future,
+                      *(prefix + name for name in ['cmmn-00', 'cmmn-06', 'cmmn-07', 'test-01', 'test-02', 'test-03'])]:
+            self.csv(asset)
+        catalog = self.build()
+        self.assertIn('AssetDownload:' + prefix + 'test-01.txt', next(
+            s['source_record_ids'] for s in catalog['scripts'] if s['id'] == prefix + 'test-01'))
+        self.assertEqual(next(g['image_asset_id'] for g in catalog['groups'] if g['id'] == 'HelpCategory:help-highscore'),
+                         'img_general_event_test-banner')
+        web = self.web_output(catalog)
+        feed = json.loads((web / 'updates.json').read_text())['items']
+        self.assertEqual({r['script_id'] for r in feed if r['pending']}, future)
+        rows = {r['script_id']: r for r in feed}
+        self.assertEqual([rows[high + n]['group_title'] for n in ['01', '02']], ['強化月間', '強化月間'])
+        self.assertEqual(rows['adv_tower-001']['group_title'], '道')
+        self.assertEqual(rows[sales]['category_id'], 'other.training_shared')
+        self.assertEqual(rows[sales]['group_title'], 'NEXT IDOL AUDITION')
+        self.assertEqual(rows[prefix + 'cmmn-00']['title'], '公式')
+        self.assertEqual(rows[prefix + 'test-01']['character_ids'], ['test'])
+        self.assertLess(rows[prefix + 'test-03']['order'], rows[prefix + 'test-01']['order'])
+        self.assertLess(rows[prefix + 'cmmn-07']['order'], rows[prefix + 'cmmn-06']['order'])
+        self.table('Story', [self.story('one', 'adv_sample'), self.story('official', high + '01')])
+        official = next(e for e in self.build()['entries'] if e['script_id'] == high + '01')
+        self.assertEqual((official['title'], official['category_id']), ('話', 'main.story'))
+
     def test_json_schema_contract(self):
         from jsonschema import Draft202012Validator
         schema = json.loads((Path(__file__).resolve().parents[1] / 'docs/story-index.schema.json').read_text())
